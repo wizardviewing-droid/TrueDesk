@@ -93,8 +93,9 @@ export function TaskDrawer() {
             </label>
             <label>
               <span className="label">Reminder</span>
-              <select className="input" value={String(remindMinutes(task.remind))} onChange={(event) => updateTask(task.id, { remind: Number(event.target.value) as Remind })}>
+              <select className="input" value={task.remind === "ontime" ? "ontime" : String(remindMinutes(task.remind))} onChange={(event) => updateTask(task.id, { remind: event.target.value === "ontime" ? "ontime" : Number(event.target.value) as Remind })}>
                 <option value="0">No reminder</option>
+                <option value="ontime">0 minutes before</option>
                 <option value="5">5 minutes before</option>
                 <option value="10">10 minutes before</option>
                 <option value="15">15 minutes before</option>

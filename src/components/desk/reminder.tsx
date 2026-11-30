@@ -16,8 +16,8 @@ function clock(day: string, time: string): Date | null {
 }
 
 function due(task: Task, now: Date): boolean {
-  const minutes = remindMinutes(task.remind);
-  if (!minutes || task.status === "done" || !task.time) return false;
+  const minutes = task.remind === "ontime" ? 0 : remindMinutes(task.remind);
+  if (typeof minutes !== "number" || (minutes === 0 && task.remind !== "ontime") || task.status === "done" || !task.time) return false;
   const today = todayISO(now);
   if (!occursOn(task.date, taskRepeat(task), today)) return false;
   const start = clock(today, task.time);
@@ -94,7 +94,7 @@ export function Reminders() {
   useEffect(() => () => stopAlarm(), []);
 
   if (!task) return null;
-  const minutes = remindMinutes(task.remind);
+  const minutes = task.remind === "ontime" ? 0 : remindMinutes(task.remind);
 
   function close() {
     stopAlarm();
@@ -107,7 +107,7 @@ export function Reminders() {
         <p className="text-sm font-semibold tracking-wide text-gold uppercase">Reminder</p>
         <h2 className="mt-2 text-2xl font-semibold text-navy">{task.title}</h2>
         <p className="mt-2 text-muted">
-          Due at {task.time}. {minutes} minutes before.
+          Due at {task.time}. {minutes === 0 ? "At the task time." : `${minutes} minutes before.`}
         </p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={close}>Dismiss</button>
