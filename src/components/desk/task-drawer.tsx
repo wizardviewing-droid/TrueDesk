@@ -2,7 +2,6 @@ import { format } from "date-fns";
 import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseISODate } from "@/lib/desk/dates";
-import { TaskActions } from "@/components/desk/task-actions";
 import { useDesk } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, groupRole, remindMinutes, repeatLabel, roleLabel, taskRepeat, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
 
@@ -122,7 +121,6 @@ export function TaskDrawer() {
             ) : null}
           </label>
           {task.returnNote ? <p className="rounded-md bg-paper px-3 py-2 text-sm text-navy">Returned: {task.returnNote}</p> : null}
-          <TaskActions taskId={task.id} />
           <section>
             <h3 className="label">Notes</h3>
             <ul className="grid gap-2">

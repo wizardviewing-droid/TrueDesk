@@ -1,6 +1,6 @@
 {
   "name": "true-desk",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "private": true,
   "main": "main.cjs",
   "description": "True Solicitors accounts desk",

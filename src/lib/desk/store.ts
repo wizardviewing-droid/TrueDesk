@@ -289,7 +289,7 @@ export const useDesk = create<State>((set, get) => {
     composer: { date: todayISO(), time: "", priority: "normal", repeat: "once", assigneeId: "" },
     composing: false,
     setComposer: (patch) => set({ composer: { ...get().composer, ...patch } }),
-    openCompose: (date) => set({ composing: true, composer: { ...get().composer, date: date || todayISO() } }),
+    openCompose: (date) => set({ composing: true, editorId: null, composer: { ...get().composer, date: date || todayISO() } }),
     closeCompose: () => set({ composing: false }),
     boot: async () => {
       if (bootStarted) return;

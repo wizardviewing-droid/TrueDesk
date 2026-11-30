@@ -47,7 +47,7 @@ export function NewTaskDialog() {
   }
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-navy/45 p-4" onClick={closeCompose}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-navy/70 p-4" onClick={closeCompose}>
       <form
         className="card grid w-full max-w-lg gap-4 p-6 shadow-2xl"
         role="dialog"
