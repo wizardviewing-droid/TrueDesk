@@ -17,6 +17,7 @@ import {
   publishViews,
   readDeskRelease,
   readFile,
+  readIncoming,
   readSharedDesk,
   registerAccount,
   resetPilot,
@@ -30,12 +31,15 @@ import {
   adoptIncoming,
   markPathsDirty,
   pathsAwaitingSave,
+  publishTask,
   rememberTasks,
 } from "@/lib/desk/storage";
 import type {
   CustomMode,
   DeskData,
   DeskTool,
+  Note,
+  Notice,
   Priority,
   Repeat,
   Role,
@@ -44,7 +48,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { groupRole, isAssignGroup, remindMinutes, roleLabel, taskRepeat } from "@/lib/desk/types";
+import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -182,6 +186,51 @@ async function pullPaths() {
   useDesk.setState({ data: next });
 }
 
+function takeNewer(current: Task | undefined, incoming: Task): boolean {
+  return !current || incoming.updatedAt > current.updatedAt;
+}
+
+async function pullInbox() {
+  const state = api();
+  if (!state.data || !state.user) return;
+  const incoming = await readIncoming(state.user).catch(() => null);
+  if (!incoming || !incoming.tasks.length && !incoming.notices.length) return;
+  const latest = api().data;
+  const user = api().user;
+  if (!latest || !user) return;
+  const next = structuredClone(latest);
+  if (!next.notices) next.notices = [];
+  let changed = false;
+  for (const task of incoming.tasks) {
+    if (task.assigneeId !== user.id && !seesTeamTask(task.assigneeId, user.role)) continue;
+    const mine = next.tasks.find((item) => item.id === task.id);
+    if (!takeNewer(mine, task)) continue;
+    if (mine) Object.assign(mine, task);
+    else next.tasks.unshift(task);
+    changed = true;
+  }
+  for (const note of incoming.notes) {
+    if (next.notes.some((item) => item.id === note.id)) continue;
+    next.notes.push(note);
+    changed = true;
+  }
+  for (const notice of incoming.notices) {
+    if (notice.userId !== user.id || next.notices.some((item) => item.id === notice.id)) continue;
+    next.notices.unshift(notice);
+    changed = true;
+  }
+  if (!changed || !api().data) return;
+  useDesk.setState({ data: next });
+}
+
+function fanOut(taskId: string) {
+  const data = api().data;
+  if (!data) return;
+  void publishTask(data, taskId).then((error) => {
+    if (error) api().showToast(error);
+  });
+}
+
 function schedule() {
   api().phase;
   window.clearTimeout(timer);
@@ -312,6 +361,7 @@ export const useDesk = create<State>((set, get) => {
         });
         if (restored && data && data !== restored.data) void enqueue("auto");
         if (data) rememberTasks(data);
+        void pullInbox();
         if (!checkpoint) {
           checkpoint = window.setInterval(() => {
             if (api().data && api().user) void enqueue("checkpoint");
@@ -332,10 +382,12 @@ export const useDesk = create<State>((set, get) => {
           }, 10 * 60 * 1000);
           window.setInterval(() => {
             void pullPaths();
+            void pullInbox();
           }, 3 * 1000);
           window.addEventListener("focus", () => {
             void api().checkRelease();
             void pullPaths();
+            void pullInbox();
           });
         }
         void get().checkRelease();
@@ -350,6 +402,7 @@ export const useDesk = create<State>((set, get) => {
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
+      void pullInbox();
       void publishViews(data);
       void get().checkRelease();
       return null;
@@ -361,6 +414,7 @@ export const useDesk = create<State>((set, get) => {
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
+      void pullInbox();
       void publishViews(data);
       void get().checkRelease();
       return null;
@@ -437,6 +491,7 @@ export const useDesk = create<State>((set, get) => {
         if (open) set({ editorId: id });
         lastCreated = [id];
         get().showToast(shared === "group:all" ? "Everyone will see this in Team tasks." : "On the team task list.");
+        fanOut(id);
         return id;
       }
       const assigneeId = partial.assigneeId || user.id;
@@ -480,6 +535,7 @@ export const useDesk = create<State>((set, get) => {
       });
       if (open) set({ editorId: id });
       lastCreated = [id];
+      if (assigneeId !== user.id) fanOut(id);
       return id;
     },
     updateTask: (id, patch) => {
@@ -513,6 +569,7 @@ export const useDesk = create<State>((set, get) => {
           log(data, user.id, `${user.name} put “${task.title}” on Team tasks for ${label}.`, id);
         });
         get().showToast(assigneeId === "group:all" ? "Everyone will see this in Team tasks." : "Moved to Team tasks.");
+        fanOut(id);
         return;
       }
       let toast = "";
@@ -537,6 +594,7 @@ export const useDesk = create<State>((set, get) => {
         }
       });
       if (toast) get().showToast(toast);
+      fanOut(id);
     },
     moveTask: (id, date) => {
       const user = get().user;
@@ -639,6 +697,7 @@ export const useDesk = create<State>((set, get) => {
         log(data, user.id, `${user.name} rejected “${task.title}”.`, id);
       });
       get().showToast("Sent back.");
+      fanOut(id);
     },
     dismissNotice: (id) => {
       edit((data) => {

@@ -24,5 +24,9 @@ contextBridge.exposeInMainWorld("trueDesk", {
   deleteAttachment: (id) => ipcRenderer.invoke("delete-attachment", id),
   writeTools: (json) => ipcRenderer.invoke("write-tools", json),
   writeUserTasks: (username, json) => ipcRenderer.invoke("write-user-tasks", username, json),
+  writeInbox: (username, taskId, json) => ipcRenderer.invoke("write-inbox", username, taskId, json),
+  readInbox: (username) => ipcRenderer.invoke("read-inbox", username),
+  writeTeamTask: (taskId, json) => ipcRenderer.invoke("write-team-task", taskId, json),
+  readTeamTasks: () => ipcRenderer.invoke("read-team-tasks"),
   readRelease: () => ipcRenderer.invoke("read-release"),
 });

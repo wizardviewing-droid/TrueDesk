@@ -48,7 +48,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const visible = (task: Task) => matchesQuery(task, notesFor(task.id, data.notes), query);
   const byWhen = (a: Task, b: Task) =>
     (a.time || "99:99").localeCompare(b.time || "99:99") || priorityRank(a.priority) - priorityRank(b.priority) || a.title.localeCompare(b.title);
-  const mine = listFor(data.tasks.filter((task) => visible(task) && task.assigneeId === user.id), lens, today, byWhen, false);
+  const mine = listFor(data.tasks.filter((task) => visible(task) && task.assigneeId === user.id), lens, today, byWhen, true);
   const team = listFor(
     data.tasks.filter((task) => visible(task) && task.assigneeId.startsWith("group:") && seesTeamTask(task.assigneeId, user.role)),
     lens,
@@ -61,6 +61,13 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const yourTitle = lens === "done" ? "Today's completed tasks" : lens === "overdue" ? "Your overdue tasks" : lens === "open" ? "Today's outstanding tasks" : "Your tasks – today";
   const teamTitle = lens === "done" ? "Team completed today" : lens === "overdue" ? "Team overdue" : lens === "open" ? "Today's team tasks" : "Team tasks – today";
+  const teamNote = user.role === "client"
+    ? "Client team and All users only."
+    : user.role === "office"
+      ? "Office team and All users only."
+      : user.role === "manager"
+        ? "Manager and All users only."
+        : "Only tasks sent to All users.";
 
   function pick(next: Lens) {
     setLens((current) => (current === next ? "all" : next));
@@ -127,7 +134,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       {board === "mine" ? (
         <TaskPanel title={yourTitle} tasks={mine.tasks} today={today} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "Nothing completed today." : "Nothing on your desk."} onOpen={openTask} onFile={openViewer} />
       ) : (
-        <TaskPanel title={teamTitle} tasks={team.tasks} today={today} who={(id) => assigneeLabel(id, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
+        <TaskPanel title={teamTitle} note={teamNote} tasks={team.tasks} today={today} who={(id) => assigneeLabel(id, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
       )}
     </div>
   );
@@ -135,6 +142,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
 
 function TaskPanel({
   title,
+  note,
   tasks,
   today,
   who,
@@ -144,6 +152,7 @@ function TaskPanel({
   onFile,
 }: {
   title: string;
+  note?: string;
   tasks: Task[];
   today: string;
   who?: (id: string) => string | undefined;
@@ -155,7 +164,10 @@ function TaskPanel({
   return (
     <section>
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
-        <h2 className="text-2xl font-semibold text-navy">{title}</h2>
+        <div>
+          <h2 className="text-2xl font-semibold text-navy">{title}</h2>
+          {note ? <p className="text-sm text-muted">{note}</p> : null}
+        </div>
         <span className="text-sm font-semibold tabular-nums text-muted">{tasks.length}</span>
       </div>
       {tasks.length === 0 ? (

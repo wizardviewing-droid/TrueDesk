@@ -525,6 +525,48 @@ ipcMain.handle("write-user-tasks", async (_event, username, json) => {
   return writeBoth([name, "tasks.json"], json);
 });
 
+async function readJsonDir(dir) {
+  let names = [];
+  try {
+    names = await fs.promises.readdir(dir);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const buf = await readOptional(path.join(dir, name));
+    if (buf) out.push(buf.toString("utf8"));
+  }
+  return out;
+}
+
+ipcMain.handle("write-inbox", async (_event, username, taskId, json) => {
+  const name = assertUsername(username);
+  const id = assertFileId(taskId);
+  if (typeof json !== "string" || !json || json.length > 2_000_000) throw new Error("That task could not be sent.");
+  return writeBoth([name, "inbox", `${id}.json`], json);
+});
+
+ipcMain.handle("read-inbox", async (_event, username) => {
+  const name = assertUsername(username);
+  const application = await readJsonDir(path.join(ROOTS.application, name, "inbox"));
+  const backup = await readJsonDir(path.join(ROOTS.backup, name, "inbox"));
+  return [...application, ...backup];
+});
+
+ipcMain.handle("write-team-task", async (_event, taskId, json) => {
+  const id = assertFileId(taskId);
+  if (typeof json !== "string" || !json || json.length > 2_000_000) throw new Error("That team task could not be sent.");
+  return writeBoth(["team-inbox", `${id}.json`], json);
+});
+
+ipcMain.handle("read-team-tasks", async () => {
+  const application = await readJsonDir(path.join(ROOTS.application, "team-inbox"));
+  const backup = await readJsonDir(path.join(ROOTS.backup, "team-inbox"));
+  return [...application, ...backup];
+});
+
 ipcMain.handle("read-release", async () => {
   const buf = await readOptional(path.join(ROOTS.application, "update", "release.json"));
   return buf ? buf.toString("utf8") : null;

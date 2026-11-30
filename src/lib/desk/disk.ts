@@ -16,6 +16,10 @@ export type DeskDisk = {
   deleteAttachment: (id: string) => Promise<void>;
   writeTools: (json: string) => Promise<DiskStatus>;
   writeUserTasks: (username: string, json: string) => Promise<DiskStatus>;
+  writeInbox: (username: string, taskId: string, json: string) => Promise<DiskStatus>;
+  readInbox: (username: string) => Promise<string[]>;
+  writeTeamTask: (taskId: string, json: string) => Promise<DiskStatus>;
+  readTeamTasks: () => Promise<string[]>;
   readRelease: () => Promise<string | null>;
 };
 
@@ -25,6 +29,8 @@ const preview = {
   files: new Map<string, string>(),
   tools: null as string | null,
   userTasks: new Map<string, string>(),
+  inbox: new Map<string, string>(),
+  teamTasks: new Map<string, string>(),
   release: null as string | null,
 };
 
@@ -76,6 +82,16 @@ function previewDisk(): DeskDisk {
       preview.userTasks.set(username, json);
       return both;
     },
+    writeInbox: async (username, taskId, json) => {
+      preview.inbox.set(`${username}/${taskId}`, json);
+      return both;
+    },
+    readInbox: async (username) => [...preview.inbox.entries()].filter(([key]) => key.startsWith(`${username}/`)).map(([, json]) => json),
+    writeTeamTask: async (taskId, json) => {
+      preview.teamTasks.set(taskId, json);
+      return both;
+    },
+    readTeamTasks: async () => [...preview.teamTasks.values()],
     readRelease: async () => preview.release,
   };
 }
@@ -98,6 +114,10 @@ function sharedDisk(api: SharedApi): DeskDisk {
     deleteAttachment: (id) => api.deleteAttachment(id),
     writeTools: (json) => api.writeTools(json),
     writeUserTasks: (username, json) => api.writeUserTasks(username, json),
+    writeInbox: (username, taskId, json) => api.writeInbox(username, taskId, json),
+    readInbox: (username) => api.readInbox(username),
+    writeTeamTask: (taskId, json) => api.writeTeamTask(taskId, json),
+    readTeamTasks: () => api.readTeamTasks(),
     readRelease: () => api.readRelease(),
   };
 }

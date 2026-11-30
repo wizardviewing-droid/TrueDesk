@@ -48,6 +48,10 @@ declare global {
       deleteAttachment: (id: string) => Promise<void>;
       writeTools: (json: string) => Promise<{ application: boolean; backup: boolean }>;
       writeUserTasks: (username: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
+      writeInbox: (username: string, taskId: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
+      readInbox: (username: string) => Promise<string[]>;
+      writeTeamTask: (taskId: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
+      readTeamTasks: () => Promise<string[]>;
       readRelease: () => Promise<string | null>;
     };
   }

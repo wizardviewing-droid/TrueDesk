@@ -12,7 +12,7 @@ import {
 } from "@/lib/desk/crypto";
 import { deskDisk } from "@/lib/desk/disk";
 import { buildSeed, OFFICE_CODE } from "@/lib/desk/seed";
-import { roleLabel, type DeskData, type DiskStatus, type Role, type User } from "@/lib/desk/types";
+import { roleLabel, seesTeamTask, type DeskData, type DiskStatus, type Note, type Notice, type Role, type Task, type User } from "@/lib/desk/types";
 import { APP_VERSION, isNewerVersion } from "@/lib/desk/version";
 import { buildWorkbook, parseWorkbook } from "@/lib/desk/workbook";
 
@@ -420,6 +420,50 @@ export async function publishViews(data: DeskData): Promise<void> {
       /* This person's task file is written on the next save. */
     }
   }
+}
+
+export async function publishTask(data: DeskData, taskId: string): Promise<string | null> {
+  const task = data.tasks.find((item) => item.id === taskId);
+  if (!task) return null;
+  const notes = data.notes.filter((item) => item.taskId === taskId);
+  const notice = (data.notices ?? []).find((item) => item.taskId === taskId && item.userId === task.assigneeId && !item.read) ?? null;
+  const body = JSON.stringify({ savedAt: new Date().toISOString(), task, notes, notice });
+  try {
+    if (task.assigneeId.startsWith("group:")) {
+      await deskDisk().writeTeamTask(task.id, body);
+      return null;
+    }
+    const person = data.users.find((item) => item.id === task.assigneeId);
+    if (!person) return "That person is not on the register.";
+    if (task.assigneeId === task.assignerId && !notice) return null;
+    await deskDisk().writeInbox(person.username, task.id, body);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Their desk could not be updated on the shared drive.";
+  }
+}
+
+export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: Note[]; notices: Notice[] }> {
+  const [personal, team] = await Promise.all([
+    deskDisk().readInbox(user.username).catch(() => [] as string[]),
+    deskDisk().readTeamTasks().catch(() => [] as string[]),
+  ]);
+  const tasks: Task[] = [];
+  const notes: Note[] = [];
+  const notices: Notice[] = [];
+  for (const json of [...personal, ...team]) {
+    try {
+      const value = JSON.parse(json) as { task?: Task; notes?: Note[]; notice?: Notice | null };
+      if (!value.task?.id || !value.task.assigneeId) continue;
+      if (value.task.assigneeId !== user.id && !seesTeamTask(value.task.assigneeId, user.role)) continue;
+      tasks.push(value.task);
+      if (value.notes) notes.push(...value.notes.filter((note) => note.taskId === value.task?.id));
+      if (value.notice && value.notice.userId === user.id) notices.push(value.notice);
+    } catch {
+      /* Ignore a file that is not a task. */
+    }
+  }
+  return { tasks, notes, notices };
 }
 
 export async function persist(
