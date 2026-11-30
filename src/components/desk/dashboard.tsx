@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, Paperclip, Table, Users, Wrench } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
 import { occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
@@ -32,7 +32,7 @@ function listFor(pool: Task[], lens: Lens, today: string, byWhen: (a: Task, b: T
   return { live, overdue, done, tasks, todayOpen };
 }
 
-export function Dashboard() {
+export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const data = useDesk((s) => s.data);
   const user = useDesk((s) => s.user);
   const query = useDesk((s) => s.query);
@@ -42,7 +42,6 @@ export function Dashboard() {
   const setView = useDesk((s) => s.setView);
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
-  const [calculator, setCalculator] = useState(false);
   if (!data || !user) return null;
 
   const today = todayISO();
@@ -85,7 +84,7 @@ export function Dashboard() {
             <CalendarDays className="size-5" aria-hidden="true" />
             {format(new Date(), "EEE d MMMM yyyy")}
           </p>
-          <button type="button" className="btn btn-navy rounded-full shadow-sm" onClick={() => setCalculator(true)}>
+          <button type="button" className="btn btn-navy rounded-full shadow-sm" onClick={onCalculator}>
             <Calculator className="size-4" aria-hidden="true" />
             Calculator
           </button>
@@ -134,7 +133,6 @@ export function Dashboard() {
       ) : (
         <TaskPanel title={teamTitle} tasks={team.tasks} today={today} who={(id) => assigneeLabel(id, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
       )}
-      {calculator ? <DeskCalculator onClose={() => setCalculator(false)} /> : null}
     </div>
   );
 }
@@ -192,111 +190,175 @@ function calculate(left: number, right: number, operator: string): number {
   return right;
 }
 
-function DeskCalculator({ onClose }: { onClose: () => void }) {
-  const [display, setDisplay] = useState("0");
-  const [stored, setStored] = useState<number | null>(null);
-  const [operator, setOperator] = useState<string | null>(null);
+function symbol(operator: string): string {
+  if (operator === "*") return "×";
+  if (operator === "/") return "÷";
+  if (operator === "-") return "−";
+  return "+";
+}
+
+function isMark(token: string): boolean {
+  return token === "+" || token === "−" || token === "×" || token === "÷";
+}
+
+function evaluate(parts: string[]): number {
+  const numbers: number[] = [];
+  const operators: string[] = [];
+  for (const part of parts) {
+    if (isMark(part)) operators.push(part === "×" ? "*" : part === "÷" ? "/" : part === "−" ? "-" : "+");
+    else numbers.push(Number(part));
+  }
+  if (!numbers.length || numbers.some((value) => !Number.isFinite(value))) return Number.NaN;
+  let value = numbers[0];
+  for (let index = 0; index < operators.length && index + 1 < numbers.length; index += 1) {
+    value = calculate(value, numbers[index + 1], operators[index]);
+  }
+  return value;
+}
+
+export function DeskCalculator({ onClose }: { onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [entry, setEntry] = useState("0");
+  const [tokens, setTokens] = useState<string[]>([]);
   const [fresh, setFresh] = useState(true);
+  const [tape, setTape] = useState("");
+
+  useEffect(() => {
+    panel.current?.focus();
+  }, []);
+
+  const sum = [...tokens, fresh ? null : entry].filter((part): part is string => Boolean(part));
+  const shown = tape || sum.join(" ") || "0";
+  const ready = sum.length > 1 && !isMark(sum[sum.length - 1]);
+  const live = ready ? formatCalc(evaluate(sum)) : "";
 
   function typeDigit(digit: string) {
-    setDisplay((current) => {
-      if (fresh) return digit === "." ? "0." : digit;
-      if (digit === "." && current.includes(".")) return current;
-      if (current === "0" && digit !== ".") return digit;
-      if (current.replace("-", "").replace(".", "").length >= 12) return current;
-      return current + digit;
+    setTape("");
+    setEntry((current) => {
+      const base = fresh ? "" : current;
+      if (digit === "." && base.includes(".")) return base || "0";
+      if (!base) return digit === "." ? "0." : digit;
+      if (base === "-" && digit === ".") return "-0.";
+      if (base === "0" && digit !== ".") return digit;
+      if (base.replace("-", "").replace(".", "").length >= 12) return base;
+      return base + digit;
     });
     setFresh(false);
   }
 
   function choose(next: string) {
-    const value = Number(display);
-    if (stored !== null && operator && !fresh) {
-      const result = calculate(stored, value, operator);
-      setStored(Number.isFinite(result) ? result : null);
-      setDisplay(formatCalc(result));
-    } else {
-      setStored(value);
+    const mark = symbol(next);
+    setTape("");
+    if (fresh && !tokens.length && (entry === "0" || entry === "Error") && next === "-") {
+      setEntry("-");
+      setFresh(false);
+      return;
     }
-    setOperator(next);
+    if (fresh) {
+      setTokens((current) => {
+        if (!current.length) return [entry === "Error" ? "0" : entry, mark];
+        if (isMark(current[current.length - 1])) return [...current.slice(0, -1), mark];
+        return [...current, mark];
+      });
+      return;
+    }
+    setTokens((current) => [...current, entry, mark]);
     setFresh(true);
   }
 
   function equals() {
-    if (stored === null || !operator) return;
-    const result = calculate(stored, Number(display), operator);
-    setDisplay(formatCalc(result));
-    setStored(null);
-    setOperator(null);
+    const parts = [...tokens];
+    if (!fresh) parts.push(entry);
+    if (parts.length < 2 || isMark(parts[parts.length - 1])) return;
+    const text = formatCalc(evaluate(parts));
+    setTape(`${parts.join(" ")} = ${text}`);
+    setTokens([]);
+    setEntry(text === "Error" ? "0" : text);
     setFresh(true);
   }
 
   function clear() {
-    setDisplay("0");
-    setStored(null);
-    setOperator(null);
+    setEntry("0");
+    setTokens([]);
     setFresh(true);
+    setTape("");
   }
 
   function backspace() {
-    if (fresh) return;
-    setDisplay((current) => (current.length <= 1 || (current.length === 2 && current.startsWith("-")) ? "0" : current.slice(0, -1)));
+    setTape("");
+    if (fresh) {
+      setTokens((current) => current.slice(0, -1));
+      return;
+    }
+    setEntry((current) => (current.length <= 1 || current === "-0" ? "0" : current.slice(0, -1)));
   }
 
   function percent() {
-    const value = Number(display);
+    const value = Number(fresh ? entry : entry);
     if (!Number.isFinite(value)) return;
-    setDisplay(formatCalc(value / 100));
-    setFresh(true);
+    setTape("");
+    setEntry(formatCalc(value / 100));
+    setFresh(false);
   }
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const key = event.key;
-      if (key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (/^[0-9]$/.test(key)) {
-        event.preventDefault();
-        typeDigit(key);
-        return;
-      }
-      if (key === "." || key === ",") {
-        event.preventDefault();
-        typeDigit(".");
-        return;
-      }
-      if (key === "+" || key === "-" || key === "*" || key === "/") {
-        event.preventDefault();
-        choose(key);
-        return;
-      }
-      if (key === "Enter" || key === "=") {
-        event.preventDefault();
-        equals();
-        return;
-      }
-      if (key === "Backspace") {
-        event.preventDefault();
-        backspace();
-        return;
-      }
-      if (key === "Delete" || key.toLowerCase() === "c") {
-        event.preventDefault();
-        clear();
-        return;
-      }
-      if (key === "%") {
-        event.preventDefault();
-        percent();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  function onKey(event: React.KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key;
+    if (key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (/^[0-9]$/.test(key)) {
+      event.preventDefault();
+      typeDigit(key);
+      return;
+    }
+    if (key === "." || key === ",") {
+      event.preventDefault();
+      typeDigit(".");
+      return;
+    }
+    if (key === "+" || key === "-" || key === "*" || key === "/") {
+      event.preventDefault();
+      choose(key);
+      return;
+    }
+    if (key === "Enter" || key === "=") {
+      event.preventDefault();
+      equals();
+      return;
+    }
+    if (key === "Backspace") {
+      event.preventDefault();
+      backspace();
+      return;
+    }
+    if (key === "Delete") {
+      event.preventDefault();
+      clear();
+      return;
+    }
+    if (key === "%") {
+      event.preventDefault();
+      percent();
+    }
+  }
+
+  function startDrag(event: React.PointerEvent<HTMLDivElement>) {
+    const node = panel.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    drag.current = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (!drag.current) return;
+    setPos({ left: drag.current.left + event.clientX - drag.current.x, top: drag.current.top + event.clientY - drag.current.y });
+  }
 
   const keys: { label: string; run: () => void; tone?: "gold" | "navy" | "quiet" }[] = [
     { label: "C", run: clear, tone: "quiet" },
@@ -321,31 +383,40 @@ function DeskCalculator({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-navy/45 p-4" role="dialog" aria-label="Calculator" onMouseDown={onClose}>
-      <div className="w-full max-w-xs rounded-2xl bg-card p-4 shadow-lg" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="font-semibold text-navy">Calculator</h2>
-          <button type="button" className="btn btn-quiet min-w-11 px-3" onClick={onClose}>Close</button>
-        </div>
-        <p className="mb-3 overflow-hidden rounded-xl bg-navy px-4 py-3 text-right text-3xl font-semibold text-paper tabular-nums" aria-live="polite">{display}</p>
-        <div className="grid grid-cols-4 gap-2">
-          {keys.map((key) => (
-            <button
-              key={key.label}
-              type="button"
-              className={cx(
-                "min-h-12 rounded-xl text-lg font-semibold",
-                key.label === "0" && "col-span-2",
-                key.tone === "gold" ? "bg-gold text-navy" : key.tone === "navy" ? "bg-navy text-paper" : key.tone === "quiet" ? "bg-paper text-navy" : "bg-sky-soft text-navy",
-              )}
-              onClick={key.run}
-            >
-              {key.label}
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 text-center text-xs text-muted">Number keys, + − * /, Enter, Backspace and Esc</p>
+    <div
+      ref={panel}
+      className="fixed z-40 w-72 rounded-2xl bg-card p-4 shadow-lg"
+      style={pos ? { left: pos.left, top: pos.top } : { right: 24, bottom: 24 }}
+      role="dialog"
+      aria-label="Calculator"
+      tabIndex={0}
+      onKeyDown={onKey}
+    >
+      <div className="mb-3 flex cursor-move items-center justify-between gap-3" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={() => { drag.current = null; }}>
+        <h2 className="font-semibold text-navy">Calculator</h2>
+        <button type="button" className="btn btn-quiet min-w-11 cursor-pointer px-3" onPointerDown={(event) => event.stopPropagation()} onClick={onClose}>Close</button>
       </div>
+      <div className="mb-3 overflow-hidden rounded-xl bg-navy px-4 py-3 text-right text-paper" aria-live="polite">
+        <p className="min-h-6 break-all text-sm text-gold">{shown}</p>
+        <p className="text-3xl font-semibold tabular-nums">{live ? `= ${live}` : fresh ? entry : ""}</p>
+      </div>
+      <div className="grid grid-cols-4 gap-2">
+        {keys.map((key) => (
+          <button
+            key={key.label}
+            type="button"
+            className={cx(
+              "min-h-12 rounded-xl text-lg font-semibold",
+              key.label === "0" && "col-span-2",
+              key.tone === "gold" ? "bg-gold text-navy" : key.tone === "navy" ? "bg-navy text-paper" : key.tone === "quiet" ? "bg-paper text-navy" : "bg-sky-soft text-navy",
+            )}
+            onClick={key.run}
+          >
+            {key.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-center text-xs text-muted">Drag the title. Click here to use the keyboard.</p>
     </div>
   );
 }

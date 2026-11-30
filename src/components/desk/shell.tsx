@@ -21,7 +21,7 @@ import { type View } from "@/lib/desk/types";
 import { AcceptModal } from "@/components/desk/accept-modal";
 import { FileViewer } from "@/components/desk/file-viewer";
 import { CalendarView } from "@/components/desk/calendar-view";
-import { Dashboard } from "@/components/desk/dashboard";
+import { Dashboard, DeskCalculator } from "@/components/desk/dashboard";
 import { PeopleView } from "@/components/desk/people-view";
 import { RegisterView } from "@/components/desk/register-view";
 import { NewTaskDialog } from "@/components/desk/new-task";
@@ -69,6 +69,7 @@ export function Shell() {
   const installRelease = useDesk((s) => s.installRelease);
   const [menu, setMenu] = useState(false);
   const [hot, setHot] = useState(false);
+  const [calculator, setCalculator] = useState(false);
   const depth = useRef(0);
 
   useEffect(() => {
@@ -233,7 +234,7 @@ export function Shell() {
           </div>
         ))}
         <main className="min-h-0 flex-1 overflow-auto px-4 pb-8 md:px-8">
-          {view === "today" ? <Dashboard /> : null}
+          {view === "today" ? <Dashboard onCalculator={() => setCalculator(true)} /> : null}
           {view === "calendar" ? <CalendarView /> : null}
           {view === "register" ? <RegisterView /> : null}
           {view === "tools" ? <ToolsView /> : null}
@@ -247,6 +248,7 @@ export function Shell() {
       ) : null}
       <TaskDrawer />
       <FileViewer />
+      {calculator ? <DeskCalculator onClose={() => setCalculator(false)} /> : null}
       <Reminders />
       {composing ? <NewTaskDialog /> : null}
       <AcceptModal />
