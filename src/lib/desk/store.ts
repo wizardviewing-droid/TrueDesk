@@ -27,8 +27,10 @@ import {
   usernameError,
   wrapFor,
   applySharedPaths,
+  adoptIncoming,
   markPathsDirty,
   pathsAwaitingSave,
+  rememberTasks,
 } from "@/lib/desk/storage";
 import type {
   CustomMode,
@@ -170,10 +172,13 @@ async function pullPaths() {
   const shared = await readSharedDesk();
   if (!shared) return;
   const latest = api().data;
-  if (!latest || api().phase === "saving") return;
+  if (!latest || api().phase !== "saved") return;
   const next = structuredClone(latest);
-  if (!applySharedPaths(next, shared)) return;
-  if (api().phase === "saving") return;
+  const paths = applySharedPaths(next, shared);
+  const work = adoptIncoming(next, shared);
+  if (!paths && !work) return;
+  if (api().phase !== "saved") return;
+  rememberTasks(next);
   useDesk.setState({ data: next });
 }
 
@@ -306,6 +311,7 @@ export const useDesk = create<State>((set, get) => {
           phase: "saved",
         });
         if (restored && data && data !== restored.data) void enqueue("auto");
+        if (data) rememberTasks(data);
         if (!checkpoint) {
           checkpoint = window.setInterval(() => {
             if (api().data && api().user) void enqueue("checkpoint");
@@ -326,7 +332,7 @@ export const useDesk = create<State>((set, get) => {
           }, 10 * 60 * 1000);
           window.setInterval(() => {
             void pullPaths();
-          }, 20 * 1000);
+          }, 3 * 1000);
           window.addEventListener("focus", () => {
             void api().checkRelease();
             void pullPaths();
@@ -343,6 +349,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
+      rememberTasks(data);
       void publishViews(data);
       void get().checkRelease();
       return null;
@@ -353,6 +360,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
+      rememberTasks(data);
       void publishViews(data);
       void get().checkRelease();
       return null;

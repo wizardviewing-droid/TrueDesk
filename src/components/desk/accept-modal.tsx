@@ -22,7 +22,9 @@ export function AcceptModal() {
   const signature = waiting.map((task) => task.id).join("|");
 
   useEffect(() => {
-    if (signature) setOpen(true);
+    if (!signature) return;
+    setOpen(true);
+    void window.trueDesk?.focusWindow?.();
   }, [signature]);
 
   useEffect(() => {
@@ -115,6 +117,44 @@ export function AcceptModal() {
               <button type="button" className="btn btn-quiet" onClick={snooze}>Not now</button>
             </div>
           )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function DeskAlert() {
+  const data = useDesk((s) => s.data);
+  const user = useDesk((s) => s.user);
+  const dismissNotice = useDesk((s) => s.dismissNotice);
+  const openTask = useDesk((s) => s.openTask);
+  const notice = data && user ? (data.notices ?? []).find((item) => item.userId === user.id && !item.read) : undefined;
+  const pending = data && user ? data.tasks.some((task) => task.assigneeId === user.id && task.status === "pending") : false;
+
+  useEffect(() => {
+    if (!notice || pending) return;
+    void window.trueDesk?.focusWindow?.();
+  }, [notice?.id, pending]);
+
+  if (!notice || pending) return null;
+  return (
+    <Dialog.Root open onOpenChange={(next) => { if (!next) dismissNotice(notice.id); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-navy/45" />
+        <Dialog.Content className="modal fixed top-1/2 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-card p-6 shadow-2xl">
+          <p className="text-xs font-semibold tracking-widest text-gold uppercase">{notice.kind === "rejected" ? "Sent back" : "On your desk"}</p>
+          <Dialog.Title className="mt-2 text-2xl font-semibold text-navy">{notice.message}</Dialog.Title>
+          <Dialog.Description className="mt-3 text-muted">
+            {notice.kind === "rejected" ? "It is back on your desk." : "This was put on your desk. You do not need to accept it."}
+          </Dialog.Description>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            {notice.taskId ? (
+              <button type="button" className="btn btn-ghost" onClick={() => { openTask(notice.taskId ?? null); dismissNotice(notice.id); }}>
+                Open task
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-gold" onClick={() => dismissNotice(notice.id)}>OK</button>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

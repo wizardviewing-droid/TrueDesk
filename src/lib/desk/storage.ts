@@ -54,6 +54,51 @@ export function pathsAwaitingSave() {
   return pathsDirty;
 }
 
+let knownTaskIds: Set<string> | null = null;
+
+export function rememberTasks(data: DeskData) {
+  knownTaskIds = new Set(data.tasks.map((task) => task.id));
+}
+
+/** Pull tasks, notes and notices saved by someone else. A task missing locally is left out only if this desk already knew about it and removed it. */
+export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
+  let changed = false;
+  const localTasks = new Map(local.tasks.map((task) => [task.id, task]));
+  for (const task of shared.tasks) {
+    const mine = localTasks.get(task.id);
+    if (!mine) {
+      if (knownTaskIds?.has(task.id)) continue;
+      local.tasks.push(structuredClone(task));
+      changed = true;
+      continue;
+    }
+    if (task.updatedAt > mine.updatedAt) {
+      Object.assign(mine, structuredClone(task));
+      changed = true;
+    }
+  }
+  const noteIds = new Set(local.notes.map((note) => note.id));
+  for (const note of shared.notes) {
+    if (noteIds.has(note.id)) continue;
+    local.notes.push(structuredClone(note));
+    changed = true;
+  }
+  if (!local.notices) local.notices = [];
+  const noticeIds = new Set(local.notices.map((notice) => notice.id));
+  for (const notice of shared.notices ?? []) {
+    if (noticeIds.has(notice.id)) continue;
+    local.notices.unshift(structuredClone(notice));
+    changed = true;
+  }
+  const fileIds = new Set(local.attachments.map((file) => file.id));
+  for (const file of shared.attachments) {
+    if (fileIds.has(file.id)) continue;
+    local.attachments.push(structuredClone(file));
+    changed = true;
+  }
+  return changed;
+}
+
 export async function readSharedDesk(): Promise<DeskData | null> {
   if (!session) return null;
   try {
@@ -384,7 +429,13 @@ export async function persist(
   if (!session) return { ok: false, savedAt: null, message: "Not signed in.", inSync: false };
   if (!pathsDirty) {
     const shared = await readSharedDesk();
-    if (shared) applySharedPaths(data, shared);
+    if (shared) {
+      applySharedPaths(data, shared);
+      adoptIncoming(data, shared);
+    }
+  } else {
+    const shared = await readSharedDesk();
+    if (shared) adoptIncoming(data, shared);
   }
   const snapshot = JSON.stringify(data);
   if (snapshot === lastSnapshot && reason === "auto") {
@@ -395,6 +446,7 @@ export async function persist(
     const written = await writeSinks(json, data);
     lastSnapshot = snapshot;
     pathsDirty = false;
+    rememberTasks(data);
     const savedAt = new Date().toISOString();
     return { ok: true, savedAt, message: written.message, inSync: written.inSync };
   } catch {

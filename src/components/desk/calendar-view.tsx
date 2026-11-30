@@ -35,7 +35,7 @@ export function CalendarView() {
   const tasks = data.tasks.filter((task) => {
     if (!task.date) return false;
     if (scope === "mine" && task.assigneeId !== user.id) return false;
-    if (scope === "team" && task.assigneeId.startsWith("group:") && !seesTeamTask(task.assigneeId, user.role)) return false;
+    if (scope === "team" && (!task.assigneeId.startsWith("group:") || !seesTeamTask(task.assigneeId, user.role))) return false;
     const notes = data.notes.filter((note) => note.taskId === task.id).map((note) => note.body).join(" ");
     return matchesQuery(task, notes, query);
   });

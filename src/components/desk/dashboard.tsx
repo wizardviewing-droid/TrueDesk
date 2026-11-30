@@ -50,11 +50,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
     (a.time || "99:99").localeCompare(b.time || "99:99") || priorityRank(a.priority) - priorityRank(b.priority) || a.title.localeCompare(b.title);
   const mine = listFor(data.tasks.filter((task) => visible(task) && task.assigneeId === user.id), lens, today, byWhen, false);
   const team = listFor(
-    data.tasks.filter((task) => {
-      if (!visible(task) || task.assigneeId === user.id) return false;
-      if (task.assigneeId.startsWith("group:")) return seesTeamTask(task.assigneeId, user.role);
-      return true;
-    }),
+    data.tasks.filter((task) => visible(task) && task.assigneeId.startsWith("group:") && seesTeamTask(task.assigneeId, user.role)),
     lens,
     today,
     byWhen,

@@ -18,7 +18,7 @@ import { cx } from "@/lib/cx";
 import { todayISO } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
 import { type View } from "@/lib/desk/types";
-import { AcceptModal } from "@/components/desk/accept-modal";
+import { AcceptModal, DeskAlert } from "@/components/desk/accept-modal";
 import { FileViewer } from "@/components/desk/file-viewer";
 import { CalendarView } from "@/components/desk/calendar-view";
 import { Dashboard, DeskCalculator } from "@/components/desk/dashboard";
@@ -252,6 +252,7 @@ export function Shell() {
       <Reminders />
       {composing ? <NewTaskDialog /> : null}
       <AcceptModal />
+      <DeskAlert />
       {toast ? <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-navy px-4 py-3 text-sm text-paper shadow-lg">{toast}</div> : null}
     </div>
   );

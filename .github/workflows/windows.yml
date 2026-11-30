@@ -40,7 +40,7 @@ jobs:
       - name: Zip the app
         shell: pwsh
         run: |
-          Set-Content -Path desktop/release/version.txt -Value "1.0.34" -NoNewline
+          Set-Content -Path desktop/release/version.txt -Value "1.0.35" -NoNewline
           Compress-Archive -Force -Path desktop/release/TrueDesk.exe, desktop/release/version.txt -DestinationPath desktop/release/TrueDesk.zip
       - name: Keep a copy of the zip
         uses: actions/upload-artifact@v4
@@ -54,8 +54,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag=v1.0.34
-          notes="Windows app for the accounts desk. Unzip TrueDesk.zip into Y:\\accounts\\Tools\\Task application. Adding a task now only offers Add task and Cancel."
+          tag=v1.0.35
+          notes="Windows app for the accounts desk. Unzip TrueDesk.zip into Y:\\accounts\\Tools\\Task application. Team tasks only shows Client team, Office team, Manager and All users. Allocating a task pops up on the other person's desk."
           for i in 1 2 3 4 5 6; do
             if gh release view "$tag" >/dev/null 2>&1; then
               break
