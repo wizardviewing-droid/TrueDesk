@@ -7,7 +7,7 @@ import { useDesk } from "@/lib/desk/store";
 export function SignIn() {
   const signIn = useDesk((s) => s.signIn);
   const register = useDesk((s) => s.register);
-  const [mode, setMode] = useState<"in" | "up">("up");
+  const [mode, setMode] = useState<"in" | "up">("in");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");

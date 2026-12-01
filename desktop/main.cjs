@@ -7,8 +7,8 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 
 const APPLICATION = "Y:\\accounts\\Tools\\Task application";
-const runtimeWho = String(os.userInfo().username || "desk").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 40) || "desk";
-app.setPath("userData", path.join(APPLICATION, "_runtime", runtimeWho));
+const LOCAL_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "TrueDesk");
+app.setPath("userData", path.join(LOCAL_DIR, "runtime"));
 
 const PORT = 4173;
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|csv)$/i;
@@ -572,7 +572,6 @@ ipcMain.handle("read-release", async () => {
   return buf ? buf.toString("utf8") : null;
 });
 
-const LOCAL_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "TrueDesk");
 const LOCAL_EXE = path.join(LOCAL_DIR, "TrueDesk.exe");
 const SHARED_EXE = path.join(APPLICATION, "TrueDesk.exe");
 const SHARED_VERSION = path.join(APPLICATION, "version.txt");
@@ -656,8 +655,26 @@ function swapAndLaunch(nextExe, targetExe) {
   spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true }).unref();
 }
 
+function desktopFolder() {
+  const home = process.env.USERPROFILE || os.homedir();
+  const candidates = [
+    process.env.OneDrive ? path.join(process.env.OneDrive, "Desktop") : "",
+    path.join(home, "OneDrive", "Desktop"),
+    path.join(home, "Desktop"),
+  ].filter(Boolean);
+  return candidates.find((dir) => fs.existsSync(dir)) || path.join(home, "Desktop");
+}
+
 function pinShortcut(target) {
   if (process.platform !== "win32" || !target || !fs.existsSync(target)) return Promise.resolve();
+  const desktop = desktopFolder();
+  const exeOnDesktop = path.join(desktop, "TrueDesk.exe");
+  const link = path.join(desktop, "True Desk.lnk");
+  if (fs.existsSync(exeOnDesktop)) {
+    if (fs.existsSync(link)) fs.rmSync(link, { force: true });
+    return Promise.resolve();
+  }
+  if (fs.existsSync(link)) return Promise.resolve();
   const icon = iconFile() || target;
   const child = spawn(
     "powershell.exe",
