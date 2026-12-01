@@ -567,6 +567,20 @@ ipcMain.handle("read-team-tasks", async () => {
   return [...application, ...backup];
 });
 
+ipcMain.handle("delete-task-copy", async (_event, taskId) => {
+  const id = assertFileId(taskId);
+  await Promise.all(["application", "backup"].map(async (slot) => {
+    await fs.promises.rm(path.join(ROOTS[slot], "team-inbox", `${id}.json`), { force: true });
+    let names = [];
+    try {
+      names = await fs.promises.readdir(ROOTS[slot]);
+    } catch {
+      return;
+    }
+    await Promise.all(names.map((name) => fs.promises.rm(path.join(ROOTS[slot], name, "inbox", `${id}.json`), { force: true })));
+  }));
+});
+
 ipcMain.handle("read-release", async () => {
   const buf = await readOptional(path.join(ROOTS.application, "update", "release.json"));
   return buf ? buf.toString("utf8") : null;

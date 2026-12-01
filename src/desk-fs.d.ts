@@ -51,6 +51,7 @@ declare global {
       writeInbox: (username: string, taskId: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
       readInbox: (username: string) => Promise<string[]>;
       writeTeamTask: (taskId: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
+      deleteTaskCopy: (taskId: string) => Promise<void>;
       readTeamTasks: () => Promise<string[]>;
       readRelease: () => Promise<string | null>;
     };

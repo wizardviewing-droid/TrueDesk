@@ -134,6 +134,7 @@ export type DeskData = {
   restoredTools?: string[];
   activity: Activity[];
   notices: Notice[];
+  removedTasks?: string[];
 };
 
 export function statusLabel(status: TaskStatus): string {

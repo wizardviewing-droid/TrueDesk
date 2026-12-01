@@ -19,6 +19,7 @@ export type DeskDisk = {
   writeInbox: (username: string, taskId: string, json: string) => Promise<DiskStatus>;
   readInbox: (username: string) => Promise<string[]>;
   writeTeamTask: (taskId: string, json: string) => Promise<DiskStatus>;
+  deleteTaskCopy: (taskId: string) => Promise<void>;
   readTeamTasks: () => Promise<string[]>;
   readRelease: () => Promise<string | null>;
 };
@@ -91,6 +92,12 @@ function previewDisk(): DeskDisk {
       preview.teamTasks.set(taskId, json);
       return both;
     },
+    deleteTaskCopy: async (taskId) => {
+      preview.teamTasks.delete(taskId);
+      for (const key of [...preview.inbox.keys()]) {
+        if (key.endsWith(`/${taskId}`)) preview.inbox.delete(key);
+      }
+    },
     readTeamTasks: async () => [...preview.teamTasks.values()],
     readRelease: async () => preview.release,
   };
@@ -117,6 +124,7 @@ function sharedDisk(api: SharedApi): DeskDisk {
     writeInbox: (username, taskId, json) => api.writeInbox(username, taskId, json),
     readInbox: (username) => api.readInbox(username),
     writeTeamTask: (taskId, json) => api.writeTeamTask(taskId, json),
+    deleteTaskCopy: (taskId) => api.deleteTaskCopy(taskId),
     readTeamTasks: () => api.readTeamTasks(),
     readRelease: () => api.readRelease(),
   };

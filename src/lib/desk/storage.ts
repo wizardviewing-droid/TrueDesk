@@ -63,8 +63,19 @@ export function rememberTasks(data: DeskData) {
 /** Pull tasks, notes and notices saved by someone else. A task missing locally is left out only if this desk already knew about it and removed it. */
 export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
   let changed = false;
+  const removed = new Set([...(local.removedTasks ?? []), ...(shared.removedTasks ?? [])]);
+  if ((local.removedTasks?.length ?? 0) !== removed.size) {
+    local.removedTasks = [...removed];
+    changed = true;
+  }
+  const kept = local.tasks.filter((task) => !removed.has(task.id));
+  if (kept.length !== local.tasks.length) {
+    local.tasks = kept;
+    changed = true;
+  }
   const localTasks = new Map(local.tasks.map((task) => [task.id, task]));
   for (const task of shared.tasks) {
+    if (removed.has(task.id)) continue;
     const mine = localTasks.get(task.id);
     if (!mine) {
       if (knownTaskIds?.has(task.id)) continue;
@@ -441,6 +452,10 @@ export async function publishTask(data: DeskData, taskId: string): Promise<strin
   } catch (error) {
     return error instanceof Error ? error.message : "Their desk could not be updated on the shared drive.";
   }
+}
+
+export async function withdrawTask(taskId: string): Promise<void> {
+  await deskDisk().deleteTaskCopy(taskId).catch(() => undefined);
 }
 
 export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: Note[]; notices: Notice[] }> {

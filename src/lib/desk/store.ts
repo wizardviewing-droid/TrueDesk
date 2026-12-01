@@ -33,6 +33,7 @@ import {
   pathsAwaitingSave,
   publishTask,
   rememberTasks,
+  withdrawTask,
 } from "@/lib/desk/storage";
 import type {
   CustomMode,
@@ -201,7 +202,9 @@ async function pullInbox() {
   const next = structuredClone(latest);
   if (!next.notices) next.notices = [];
   let changed = false;
+  const removed = new Set(next.removedTasks ?? []);
   for (const task of incoming.tasks) {
+    if (removed.has(task.id)) continue;
     if (task.assigneeId !== user.id && !seesTeamTask(task.assigneeId, user.role)) continue;
     const mine = next.tasks.find((item) => item.id === task.id);
     if (!takeNewer(mine, task)) continue;
@@ -709,17 +712,23 @@ export const useDesk = create<State>((set, get) => {
       const user = get().user;
       if (!user) return;
       const gone: string[] = [];
+      let removed = false;
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
         if (user.role !== "manager" && task.ownerId !== user.id && task.assigneeId !== user.id) return;
+        removed = true;
         gone.push(...data.attachments.filter((item) => item.taskId === id).map((item) => item.id));
+        if (!data.removedTasks) data.removedTasks = [];
+        if (!data.removedTasks.includes(id)) data.removedTasks.push(id);
+        data.removedTasks = data.removedTasks.slice(-400);
         data.tasks = data.tasks.filter((item) => item.id !== id);
         data.notes = data.notes.filter((item) => item.taskId !== id);
         data.attachments = data.attachments.filter((item) => item.taskId !== id);
         log(data, user.id, `${user.name} removed “${task.title}”.`);
       });
       for (const fileId of gone) void discardAttachment(fileId);
+      if (removed) void withdrawTask(id);
       if (get().editorId === id) set({ editorId: null });
     },
     addNote: (taskId, body) => {

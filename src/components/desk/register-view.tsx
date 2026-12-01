@@ -30,6 +30,7 @@ export function RegisterView() {
   const moveTask = useDesk((s) => s.moveTask);
   const toggleDone = useDesk((s) => s.toggleDone);
   const openTask = useDesk((s) => s.openTask);
+  const removeTask = useDesk((s) => s.removeTask);
   const [sheet, setSheet] = useState<SheetName>("tasks");
   const [sel, setSel] = useState({ r: 0, c: 1 });
   const [editing, setEditing] = useState(false);
@@ -44,6 +45,9 @@ export function RegisterView() {
       return matchesQuery(task, notes, query);
     })
     .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999") || (a.time || "").localeCompare(b.time || ""));
+  const handed = user.role === "manager"
+    ? data.tasks.filter((task) => task.assigneeId !== user.id && (task.assignerId === user.id || task.ownerId === user.id) && matchesQuery(task, "", query))
+    : [];
 
   return (
     <section className="card overflow-hidden">
@@ -57,6 +61,7 @@ export function RegisterView() {
           <button type="button" className={scope === "team" ? "btn btn-navy" : "btn btn-ghost"} onClick={() => setScope("team")}>Team</button>
         </div>
       </div>
+      {handed.length ? <HandedTasks tasks={handed} users={data.users} onOpen={openTask} onDelete={removeTask} /> : null}
       {sheet === "tasks" ? (
         <TaskGrid
           tasks={tasks}
@@ -88,6 +93,49 @@ export function RegisterView() {
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+function HandedTasks({
+  tasks,
+  users,
+  onOpen,
+  onDelete,
+}: {
+  tasks: Task[];
+  users: { id: string; name: string }[];
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [confirming, setConfirming] = useState("");
+  return (
+    <section className="border-b border-line bg-[#fff8e8] px-4 py-3">
+      <h2 className="text-sm font-semibold text-navy">Tasks you set for someone else</h2>
+      <ul className="mt-2 grid gap-2">
+        {tasks.map((task) => (
+          <li key={task.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-card px-3 py-2">
+            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(task.id)}>
+              <span className="block truncate font-semibold text-navy">{task.title}</span>
+              <span className="text-sm text-muted">You set this for {assigneeLabel(task.assigneeId, users)}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost h-9 min-h-9 rounded-lg bg-paper px-3 text-sm"
+              onClick={() => {
+                if (confirming !== task.id) {
+                  setConfirming(task.id);
+                  return;
+                }
+                onDelete(task.id);
+                setConfirming("");
+              }}
+            >
+              {confirming === task.id ? "Confirm delete" : "Delete"}
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

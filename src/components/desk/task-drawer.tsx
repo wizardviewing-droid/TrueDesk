@@ -3,7 +3,7 @@ import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, groupRole, remindMinutes, repeatLabel, roleLabel, taskRepeat, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, repeatLabel, roleLabel, taskRepeat, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
 
 export function TaskDrawer() {
   const data = useDesk((s) => s.data);
@@ -16,9 +16,11 @@ export function TaskDrawer() {
   const addNote = useDesk((s) => s.addNote);
   const openViewer = useDesk((s) => s.openViewer);
   const attachFiles = useDesk((s) => s.attachFiles);
+  const removeTask = useDesk((s) => s.removeTask);
   const task = data?.tasks.find((item) => item.id === editorId);
   const [note, setNote] = useState("");
   const [choice, setChoice] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (task) setChoice(task.assigneeId);
@@ -42,6 +44,7 @@ export function TaskDrawer() {
         : user.role === "manager"
           ? `${assignee?.name ?? "They"} will be told it is on their desk. They cannot send it back.`
           : `${assignee?.name ?? "They"} will be asked to accept it. If they reject it, it comes back to you.`;
+  const handed = user.role === "manager" && task.assigneeId !== user.id && (task.assignerId === user.id || task.ownerId === user.id);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-navy/35" onClick={() => openTask(null)}>
@@ -59,6 +62,24 @@ export function TaskDrawer() {
           </button>
         </div>
         <div className="grid gap-4 px-5 py-5">
+          {handed ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#fff8e8] px-3 py-3">
+              <p className="text-sm font-semibold text-navy">You set this for {assigneeLabel(task.assigneeId, data.users)}.</p>
+              <button
+                type="button"
+                className="btn btn-ghost h-9 min-h-9 rounded-lg bg-card px-3 text-sm"
+                onClick={() => {
+                  if (!confirming) {
+                    setConfirming(true);
+                    return;
+                  }
+                  removeTask(task.id);
+                }}
+              >
+                {confirming ? "Confirm delete" : "Delete"}
+              </button>
+            </div>
+          ) : null}
           <label>
             <span className="label">Title</span>
             <input className="input" value={task.title} autoFocus={task.title === "New task"} onChange={(event) => updateTask(task.id, { title: event.target.value })} />
