@@ -667,6 +667,7 @@ export const useDesk = create<State>((set, get) => {
         const task = taskById(data, id);
         if (!task || task.date === date) return;
         task.date = date;
+        task.weekday = "";
         task.updatedAt = new Date().toISOString();
         log(data, user.id, `${user.name} moved “${task.title}” on.`, id);
       });

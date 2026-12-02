@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { parseISODate } from "@/lib/desk/dates";
+import { dateForWeekday, parseISODate, todayISO } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -93,23 +93,60 @@ export function TaskDrawer() {
                 <option value="low">Low</option>
               </select>
             </label>
-            <label>
-              <span className="label">Date</span>
-              <input className="input" type="date" value={task.date} onChange={(event) => moveTask(task.id, event.target.value)} />
-            </label>
-            <label>
-              <span className="label">Day</span>
-              <select className="input" value={taskWeekday(task)} onChange={(event) => updateTask(task.id, { weekday: event.target.value as Weekday | "" })}>
-                <option value="">The date I set</option>
-                {WEEKDAY_CHOICES.map((item) => (
-                  <option key={item.id} value={item.id}>{item.label}</option>
-                ))}
-              </select>
-            </label>
+            <div className="sm:col-span-2">
+              <span className="label">When</span>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <button type="button" className={taskWeekday(task) ? "btn btn-ghost h-9 min-h-9 px-3" : "btn btn-navy h-9 min-h-9 px-3"} onClick={() => updateTask(task.id, { weekday: "" })}>A date</button>
+                <button
+                  type="button"
+                  className={taskWeekday(task) ? "btn btn-navy h-9 min-h-9 px-3" : "btn btn-ghost h-9 min-h-9 px-3"}
+                  onClick={() => {
+                    const day = taskWeekday(task) || "monday";
+                    const repeat = taskRepeat(task);
+                    updateTask(task.id, {
+                      weekday: day,
+                      date: dateForWeekday(day, task.date || todayISO()),
+                      repeat: repeat === "once" || repeat === "daily" ? "weekly" : repeat,
+                    });
+                  }}
+                >
+                  A weekday
+                </button>
+              </div>
+            </div>
+            {taskWeekday(task) ? (
+              <label>
+                <span className="label">Day</span>
+                <select
+                  className="input"
+                  value={taskWeekday(task)}
+                  onChange={(event) => {
+                    const day = event.target.value as Weekday;
+                    updateTask(task.id, { weekday: day, date: dateForWeekday(day, todayISO()) });
+                  }}
+                >
+                  {WEEKDAY_CHOICES.map((item) => (
+                    <option key={item.id} value={item.id}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                <span className="label">Date</span>
+                <input className="input" type="date" value={task.date} onChange={(event) => moveTask(task.id, event.target.value)} />
+              </label>
+            )}
             <label>
               <span className="label">Repeats</span>
-              <select className="input" value={taskRepeat(task)} onChange={(event) => updateTask(task.id, { repeat: event.target.value as Repeat })}>
-                {REPEAT_CHOICES.map((item) => (
+              <select
+                className="input"
+                value={taskRepeat(task)}
+                onChange={(event) => {
+                  const repeat = event.target.value as Repeat;
+                  updateTask(task.id, repeat === "once" || repeat === "daily" ? { repeat, weekday: "" } : { repeat });
+                }}
+              >
+                {(taskWeekday(task) ? REPEAT_CHOICES.filter((item) => item.id !== "once" && item.id !== "daily") : REPEAT_CHOICES).map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
               </select>

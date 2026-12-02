@@ -17,6 +17,14 @@ export function parseISODate(iso: string): Date {
   return new Date(y || 1970, (m || 1) - 1, d || 1);
 }
 
+export function dateForWeekday(day: string, from = todayISO()): string {
+  const target = weekdayNumber(day);
+  const start = from || todayISO();
+  if (target === null) return start;
+  const current = parseISODate(start).getDay();
+  return addDays(start, (target - current + 7) % 7);
+}
+
 export function addDays(iso: string, days: number): string {
   const d = parseISODate(iso);
   d.setDate(d.getDate() + days);

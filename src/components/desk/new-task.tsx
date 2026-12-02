@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { todayISO } from "@/lib/desk/dates";
+import { dateForWeekday, todayISO } from "@/lib/desk/dates";
 import { useDesk, takeCreatedIds } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -16,7 +16,8 @@ export function NewTaskDialog() {
   const [remind, setRemind] = useState<Remind>(0);
   const [priority, setPriority] = useState<Priority>("normal");
   const [repeat, setRepeat] = useState<Repeat>("once");
-  const [weekday, setWeekday] = useState<Weekday | "">("");
+  const [when, setWhen] = useState<"date" | "day">("date");
+  const [weekday, setWeekday] = useState<Weekday>("monday");
   const [assigneeId, setAssigneeId] = useState(user?.id ?? "");
   const [doerId, setDoerId] = useState("");
   const [note, setNote] = useState("");
@@ -31,12 +32,12 @@ export function NewTaskDialog() {
     const id = createTask(
       {
         title: trimmed,
-        date,
+        date: when === "day" ? dateForWeekday(weekday, date || todayISO()) : date,
         time,
         remind,
         priority,
-        repeat,
-        weekday: repeat === "once" || repeat === "daily" ? "" : weekday,
+        repeat: when === "day" && (repeat === "once" || repeat === "daily") ? "weekly" : repeat,
+        weekday: when === "day" ? weekday : "",
         assigneeId: assigneeId || user!.id,
         doerId,
       },
@@ -68,9 +69,52 @@ export function NewTaskDialog() {
           <input className="input" value={title} autoFocus onChange={(event) => setTitle(event.target.value)} required />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
+          <label className="sm:col-span-2">
+            <span className="label">When</span>
+            <span className="mt-1 grid grid-cols-2 gap-2">
+              <button type="button" className={when === "date" ? "btn btn-navy h-9 min-h-9 px-3" : "btn btn-ghost h-9 min-h-9 px-3"} onClick={() => setWhen("date")}>A date</button>
+              <button
+                type="button"
+                className={when === "day" ? "btn btn-navy h-9 min-h-9 px-3" : "btn btn-ghost h-9 min-h-9 px-3"}
+                onClick={() => {
+                  setWhen("day");
+                  if (repeat === "once" || repeat === "daily") setRepeat("weekly");
+                }}
+              >
+                A weekday
+              </button>
+            </span>
+          </label>
+          {when === "date" ? (
+            <label>
+              <span className="label">Date</span>
+              <input className="input" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
+            </label>
+          ) : (
+            <label>
+              <span className="label">Day</span>
+              <select className="input" value={weekday} onChange={(event) => setWeekday(event.target.value as Weekday)}>
+                {WEEKDAY_CHOICES.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
-            <span className="label">Date</span>
-            <input className="input" type="date" value={date} onChange={(event) => setDate(event.target.value)} required />
+            <span className="label">Repeats</span>
+            <select
+              className="input"
+              value={repeat}
+              onChange={(event) => {
+                const next = event.target.value as Repeat;
+                setRepeat(next);
+                if (next === "once" || next === "daily") setWhen("date");
+              }}
+            >
+              {(when === "day" ? REPEAT_CHOICES.filter((item) => item.id !== "once" && item.id !== "daily") : REPEAT_CHOICES).map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+              ))}
+            </select>
           </label>
           <label>
             <span className="label">Time</span>
@@ -93,23 +137,6 @@ export function NewTaskDialog() {
               <option value="high">High</option>
               <option value="normal">Normal</option>
               <option value="low">Low</option>
-            </select>
-          </label>
-          <label>
-            <span className="label">Day</span>
-            <select className="input" value={weekday} onChange={(event) => setWeekday(event.target.value as Weekday | "")}>
-              <option value="">The date I set</option>
-              {WEEKDAY_CHOICES.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="label">Repeats</span>
-            <select className="input" value={repeat} onChange={(event) => setRepeat(event.target.value as Repeat)}>
-              {REPEAT_CHOICES.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
             </select>
           </label>
         </div>
