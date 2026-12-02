@@ -61,8 +61,86 @@ export function rememberTasks(data: DeskData) {
 }
 
 /** Pull tasks, notes and notices saved by someone else. A task missing locally is left out only if this desk already knew about it and removed it. */
-export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
+function adoptUsers(local: DeskData, shared: DeskData): boolean {
   let changed = false;
+  for (const user of shared.users ?? []) {
+    if (!user?.id || !user.username) continue;
+    const mine = local.users.find((item) => item.id === user.id || item.username === user.username);
+    if (!mine) {
+      local.users.push(structuredClone(user));
+      changed = true;
+      continue;
+    }
+    if (mine.name !== user.name || mine.role !== user.role || mine.team !== user.team || mine.job !== user.job) {
+      mine.name = user.name;
+      mine.role = user.role;
+      mine.team = user.team;
+      mine.job = user.job;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function keepWrap(username: string, wrap: Wrap) {
+  if (!session || session.wraps[username]) return;
+  session = { ...session, wraps: { ...session.wraps, [username]: wrap } };
+}
+
+function userFromProfile(json: string): { user: User; wrap: Wrap } | null {
+  try {
+    const value = JSON.parse(json) as {
+      id?: string;
+      username?: string;
+      name?: string;
+      role?: string;
+      team?: string;
+      job?: string;
+      wrap?: Wrap;
+    };
+    const username = value.username?.trim().toLowerCase() ?? "";
+    if (!value.id || !value.name?.trim() || !value.wrap?.salt || !value.wrap.iv || !value.wrap.wrapped) return null;
+    if (usernameError(username)) return null;
+    const role: Role = value.role === "manager" || value.role === "office" || value.role === "client" ? value.role : "user";
+    return {
+      user: {
+        id: value.id,
+        username,
+        name: value.name.trim(),
+        role,
+        team: value.team?.trim() || roleLabel(role),
+        job: value.job?.trim() || "Accounts",
+      },
+      wrap: value.wrap,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A new sign-up always writes a profile folder. Pull anyone this desk has not got yet, and keep their password wrap so the next save does not lock them out. */
+export async function adoptProfileFolders(local: DeskData): Promise<number> {
+  let files: string[] = [];
+  try {
+    files = await deskDisk().listProfiles();
+  } catch {
+    return 0;
+  }
+  let added = 0;
+  for (const json of files) {
+    const parsed = userFromProfile(json);
+    if (!parsed) continue;
+    keepWrap(parsed.user.username, parsed.wrap);
+    const mine = local.users.find((item) => item.id === parsed.user.id || item.username === parsed.user.username);
+    if (mine) continue;
+    local.users.push(parsed.user);
+    added += 1;
+  }
+  return added;
+}
+
+export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
+  let changed = adoptUsers(local, shared);
   const removed = new Set([...(local.removedTasks ?? []), ...(shared.removedTasks ?? [])]);
   if ((local.removedTasks?.length ?? 0) !== removed.size) {
     local.removedTasks = [...removed];
@@ -127,6 +205,7 @@ export async function readSharedDesk(): Promise<DeskData | null> {
   try {
     const envelope = await collect();
     if (!envelope) return null;
+    session = { ...session, wraps: { ...envelope.wraps, ...session.wraps } };
     return await decryptData(session.master, envelope);
   } catch {
     return null;
@@ -513,6 +592,7 @@ export async function persist(
     const shared = await readSharedDesk();
     if (shared) adoptIncoming(data, shared);
   }
+  await adoptProfileFolders(data);
   const snapshot = JSON.stringify(data);
   if (snapshot === lastSnapshot && reason === "auto") {
     return { ok: true, savedAt: null, message: "Both copies match.", inSync: true };

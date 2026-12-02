@@ -42,11 +42,16 @@ function waitForDesk() {
       });
       request.on("error", () => {
         if (Date.now() - started > 40000) reject(new Error("True Desk did not start."));
-        else setTimeout(tick, 300);
+        else setTimeout(tick, 100);
       });
     };
     tick();
   });
+}
+
+function openingPage() {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>True Desk</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0}</style></head><body><p>Opening True Desk…</p></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 function createWindow() {
@@ -57,6 +62,7 @@ function createWindow() {
     title: "True Desk",
     backgroundColor: "#01033a",
     autoHideMenuBar: true,
+    show: true,
     icon: icon || undefined,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -71,7 +77,8 @@ function createWindow() {
     }
     return { action: "allow" };
   });
-  void window.loadURL(`http://127.0.0.1:${PORT}/`);
+  void window.loadURL(openingPage());
+  return window;
 }
 
 ipcMain.handle("pick-folder", async (_event, start) => {
@@ -515,6 +522,29 @@ ipcMain.handle("delete-profile", async (_event, username) => {
   }
 });
 
+ipcMain.handle("list-profiles", async () => {
+  const found = new Map();
+  for (const slot of ["application", "backup"]) {
+    let entries = [];
+    try {
+      entries = await fs.promises.readdir(ROOTS[slot], { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const name = entry.name.toLowerCase();
+      if (!USERNAME.test(name) || RESERVED.has(name)) continue;
+      const buf = await readOptional(path.join(ROOTS[slot], entry.name, "profile.json"));
+      if (!buf) continue;
+      const text = buf.toString("utf8");
+      const prev = found.get(name);
+      found.set(name, prev ? newerText([prev, text]) || text : text);
+    }
+  }
+  return [...found.values()];
+});
+
 async function attachmentHits(fileId) {
   const hits = [];
   for (const slot of ["application", "backup"]) {
@@ -727,24 +757,43 @@ function writeStamp(stat, version) {
 
 function exeVersion(file) {
   return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
     const child = spawn(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-Command", "(Get-Item -LiteralPath $env:TD_EXE).VersionInfo.ProductVersion"],
       { env: { ...process.env, TD_EXE: file }, windowsHide: true },
     );
+    timer = setTimeout(() => {
+      child.kill();
+      finish("");
+    }, 2000);
     let out = "";
     child.stdout.on("data", (chunk) => {
       out += chunk;
     });
-    child.on("error", () => resolve(""));
-    child.on("exit", () => resolve(String(out).trim().split(/\s+/)[0] || ""));
+    child.on("error", () => finish(""));
+    child.on("exit", () => finish(String(out).trim().split(/\s+/)[0] || ""));
   });
 }
 
-function sharedPackage() {
-  if (!fs.existsSync(SHARED_EXE)) return null;
-  const stat = fs.statSync(SHARED_EXE);
-  if (!stat.isFile() || stat.size < 1_000_000) return null;
+async function sharedPackage() {
+  let stat = null;
+  try {
+    stat = await Promise.race([
+      fs.promises.stat(SHARED_EXE),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+  } catch {
+    stat = null;
+  }
+  if (!stat || !stat.isFile() || stat.size < 1_000_000) return null;
   return { stat };
 }
 
@@ -819,7 +868,7 @@ async function syncSharedApp() {
   try {
     fs.mkdirSync(LOCAL_DIR, { recursive: true });
     const running = runningExe();
-    const shared = sharedPackage();
+    const shared = await sharedPackage();
     const stamp = readStamp();
     const mine = app.getVersion();
     const unchanged = Boolean(shared && stamp && stamp.size === shared.stat.size && Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) <= 1);
@@ -827,7 +876,7 @@ async function syncSharedApp() {
     if (!shared) {
       if (!fs.existsSync(LOCAL_EXE) && fs.existsSync(running)) await fs.promises.copyFile(running, LOCAL_EXE);
       const target = fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running;
-      await pinShortcut(target);
+      void pinShortcut(target);
       if (fs.existsSync(LOCAL_EXE) && !sameFile(running, LOCAL_EXE)) {
         launchExe(LOCAL_EXE);
         app.exit(0);
@@ -844,27 +893,27 @@ async function syncSharedApp() {
     if (!take) {
       if (!fs.existsSync(LOCAL_EXE)) {
         await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
-        await pinShortcut(LOCAL_EXE);
+        void pinShortcut(LOCAL_EXE);
         if (!sameFile(running, LOCAL_EXE)) {
           launchExe(LOCAL_EXE);
           app.exit(0);
           return true;
         }
       }
-      await pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running);
+      void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running);
       return false;
     }
     if (sameFile(running, LOCAL_EXE)) {
       const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
       await fs.promises.copyFile(SHARED_EXE, next);
       writeStamp(shared.stat, sharedVersion || mine);
-      await pinShortcut(LOCAL_EXE);
+      void pinShortcut(LOCAL_EXE);
       swapAndLaunch(next, LOCAL_EXE);
       app.exit(0);
       return true;
     }
     await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
-    await pinShortcut(LOCAL_EXE);
+    void pinShortcut(LOCAL_EXE);
     if (!sameFile(running, LOCAL_EXE)) {
       launchExe(LOCAL_EXE);
       app.exit(0);
@@ -877,12 +926,16 @@ async function syncSharedApp() {
 }
 
 app.whenReady().then(async () => {
+  const window = createWindow();
+  const ready = (async () => {
+    await startServer();
+    await waitForDesk();
+  })();
   try {
     const updating = await syncSharedApp();
     if (updating) return;
-    await startServer();
-    await waitForDesk();
-    createWindow();
+    await ready;
+    await window.loadURL(`http://127.0.0.1:${PORT}/`);
     void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : runningExe());
   } catch (error) {
     dialog.showErrorBox("True Desk could not start", error instanceof Error ? error.message : String(error));

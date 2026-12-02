@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Table,
@@ -58,6 +59,7 @@ export function Shell() {
   const phase = useDesk((s) => s.phase);
   const savedAt = useDesk((s) => s.savedAt);
   const saveNow = useDesk((s) => s.saveNow);
+  const refreshDesk = useDesk((s) => s.refreshDesk);
   const signOut = useDesk((s) => s.signOut);
   const openCompose = useDesk((s) => s.openCompose);
   const composing = useDesk((s) => s.composing);
@@ -71,6 +73,7 @@ export function Shell() {
   const [menu, setMenu] = useState(false);
   const [hot, setHot] = useState(false);
   const [calculator, setCalculator] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const depth = useRef(0);
 
   useEffect(() => {
@@ -198,6 +201,20 @@ export function Shell() {
           </label>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <p className="px-1 text-sm text-muted tabular-nums" aria-live="polite">{saveLabel(phase, savedAt)}</p>
+            <button
+              type="button"
+              className="btn btn-ghost rounded-full bg-card shadow-sm"
+              disabled={refreshing}
+              title="Look for colleagues who have just signed up"
+              onClick={() => {
+                if (refreshing) return;
+                setRefreshing(true);
+                void refreshDesk().finally(() => setRefreshing(false));
+              }}
+            >
+              <RefreshCw className={cx("size-4", refreshing && "animate-spin")} aria-hidden="true" />
+              {refreshing ? "Refreshing" : "Refresh"}
+            </button>
             <button type="button" className="btn btn-ghost rounded-full bg-card shadow-sm" onClick={() => void saveNow()}>
               <Save className="size-4" aria-hidden="true" />
               Save

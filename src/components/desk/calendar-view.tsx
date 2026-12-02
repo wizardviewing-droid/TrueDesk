@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { TaskActions } from "@/components/desk/task-actions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, seesTeamTask, taskRepeat } from "@/lib/desk/types";
+import { assigneeLabel, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
 export function CalendarView() {
   const data = useDesk((s) => s.data);
@@ -40,7 +40,7 @@ export function CalendarView() {
     return matchesQuery(task, notes, query);
   });
   const onDay = (iso: string) =>
-    tasks.filter((task) => occursOn(task.date, taskRepeat(task), iso)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+    tasks.filter((task) => occursOn(task.date, taskRepeat(task), iso, taskWeekday(task))).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const selectedTasks = onDay(selected);
 
   return (

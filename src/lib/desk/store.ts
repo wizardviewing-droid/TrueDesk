@@ -30,6 +30,7 @@ import {
   wrapFor,
   applySharedPaths,
   adoptIncoming,
+  adoptProfileFolders,
   markPathsDirty,
   pathsAwaitingSave,
   publishTask,
@@ -50,7 +51,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, teamMembers, weekdayNumber } from "@/lib/desk/types";
+import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -101,6 +102,7 @@ type State = {
   }) => Promise<string | null>;
   signOut: () => Promise<void>;
   saveNow: () => Promise<void>;
+  refreshDesk: () => Promise<void>;
   setView: (view: View) => void;
   setQuery: (query: string) => void;
   setScope: (scope: Scope) => void;
@@ -172,22 +174,31 @@ function enqueue(reason: "auto" | "manual" | "checkpoint" | "close"): Promise<vo
   return run;
 }
 
-async function pullPaths() {
+async function pullShared(force = false): Promise<number> {
   const state = api();
-  if (!state.data || !state.user || state.phase === "saving" || pathsAwaitingSave()) return;
+  if (!state.data || !state.user) return 0;
+  if (!force && (state.phase === "saving" || pathsAwaitingSave())) return 0;
   const shared = await readSharedDesk();
   const tools = await readSharedTools();
-  if (!shared && !tools) return;
+  if (!shared && !tools) return 0;
   const latest = api().data;
-  if (!latest || api().phase !== "saved") return;
+  if (!latest) return 0;
+  if (!force && api().phase !== "saved") return 0;
   const next = structuredClone(latest);
   const paths = shared ? applySharedPaths(next, shared) : false;
   const work = shared ? adoptIncoming(next, shared) : false;
   const fromFile = tools ? applySharedPaths(next, tools) : false;
-  if (!paths && !work && !fromFile) return;
-  if (api().phase !== "saved") return;
+  const fromProfiles = await adoptProfileFolders(next);
+  const added = next.users.length - latest.users.length;
+  if (!paths && !work && !fromFile && fromProfiles === 0) return Math.max(0, added);
   rememberTasks(next);
   useDesk.setState({ data: next });
+  if (added > 0) void enqueue("auto");
+  return Math.max(0, added);
+}
+
+async function pullPaths() {
+  await pullShared(false);
 }
 
 function takeNewer(current: Task | undefined, incoming: Task): boolean {
@@ -442,6 +453,11 @@ export const useDesk = create<State>((set, get) => {
       await enqueue("manual");
       get().showToast("Saved to both copies.");
     },
+    refreshDesk: async () => {
+      const added = await pullShared(true);
+      await pullInbox();
+      get().showToast(added > 0 ? `${added} new ${added === 1 ? "colleague" : "colleagues"}.` : "Colleagues are up to date.");
+    },
     setView: (view) => set({ view }),
     setQuery: (query) => set({ query }),
     setScope: (scope) => set({ scope }),
@@ -497,6 +513,7 @@ export const useDesk = create<State>((set, get) => {
           updatedAt: now,
           completedAt: "",
           repeat: partial.repeat && partial.repeat !== "once" ? partial.repeat : "once",
+          weekday: partial.weekday || "",
           remind: remindMinutes(partial.remind),
         };
         edit((data) => {
@@ -672,8 +689,8 @@ export const useDesk = create<State>((set, get) => {
         const repeat = taskRepeat(task);
         if (task.status !== "done" && repeat !== "once") {
           const from = task.date || todayISO();
-          const next = nextRepeatDate(from, repeat);
-          const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || weekdayNumber(repeat) !== null ? onWorkingDay(next) : next;
+          const next = nextRepeatDate(from, repeat, todayISO(), taskWeekday(task));
+          const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || taskWeekday(task) ? onWorkingDay(next) : next;
           data.tasks.unshift({
             ...task,
             id: crypto.randomUUID(),

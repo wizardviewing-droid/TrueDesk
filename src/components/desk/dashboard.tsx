@@ -5,7 +5,7 @@ import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
 import { occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, onMyDesk, repeatLabel, seesTeamTask, taskRepeat, type Attachment, type Task } from "@/lib/desk/types";
+import { assigneeLabel, onMyDesk, scheduleLabel, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 
@@ -21,7 +21,7 @@ function doneOn(stamp: string): string {
 
 function listFor(pool: Task[], lens: Lens, today: string, byWhen: (a: Task, b: Task) => number, pendingToo: boolean) {
   const live = pool.filter((task) => task.status === "accepted" || (pendingToo && task.status === "pending")).sort(byWhen);
-  const dueToday = (task: Task) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), today);
+  const dueToday = (task: Task) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), today, taskWeekday(task));
   const overdue = live.filter((task) => task.date && task.date < today && !dueToday(task));
   const todayTasks = live.filter(dueToday);
   const done = pool
@@ -116,7 +116,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
               <li key={task.id} className="card flex flex-wrap items-center justify-between gap-3 px-3 py-3">
                 <button type="button" className="min-w-0 text-left" onClick={() => openTask(task.id)}>
                   <span className="block font-semibold">{task.title}</span>
-                  <span className="text-sm text-muted">{task.time ? `${task.time} · ` : ""}{repeatLabel(taskRepeat(task))}</span>
+                  <span className="text-sm text-muted">{task.time ? `${task.time} · ` : ""}{scheduleLabel(task)}</span>
                 </button>
                 <button type="button" className="btn btn-gold" onClick={() => acceptTask(task.id)}>Accept</button>
                 {data.attachments.filter((file) => file.taskId === task.id).map((file) => (
@@ -515,14 +515,14 @@ function Stat({
 
 function TaskRow({ task, index, today, who, files, done, onOpen, onFile }: { task: Task; index: number; today: string; who?: string; files: Attachment[]; done: boolean; onOpen: () => void; onFile: (id: string) => void }) {
   const repeat = taskRepeat(task);
-  const overdue = !done && Boolean(task.date && task.date < today) && !occursOn(task.date, repeat, today);
+  const overdue = !done && Boolean(task.date && task.date < today) && !occursOn(task.date, repeat, today, taskWeekday(task));
   const waiting = task.status === "pending";
-  const dueToday = !done && occursOn(task.date, repeat, today);
+  const dueToday = !done && occursOn(task.date, repeat, today, taskWeekday(task));
   const warm = index % 2 === 1;
   const bits = [
     task.matter,
     who,
-    repeat !== "once" ? repeatLabel(repeat) : "",
+    scheduleLabel(task) !== "One-off" ? scheduleLabel(task) : "",
     files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   const due = done ? "Done" : waiting ? "To accept" : overdue ? "Overdue" : dueToday ? "Due today" : task.date ? format(parseISODate(task.date), "d MMM") : "No date";

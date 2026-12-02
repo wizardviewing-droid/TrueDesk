@@ -15,8 +15,9 @@ import type {
   ToolLookup,
   User,
   Repeat,
+  Weekday,
 } from "@/lib/desk/types";
-import { remindMinutes } from "@/lib/desk/types";
+import { remindMinutes, WEEKDAY_CHOICES } from "@/lib/desk/types";
 
 const TASK_HEADERS = [
   "id",
@@ -38,6 +39,7 @@ const TASK_HEADERS = [
   "updatedAt",
   "completedAt",
   "repeat",
+  "weekday",
   "remind",
 ] as const;
 
@@ -67,7 +69,7 @@ function addSheet(wb: XLSX.WorkBook, name: string, rows: Record<string, unknown>
 const PRIORITIES = new Set<Priority>(["high", "normal", "low"]);
 const STATUSES = new Set<TaskStatus>(["pending", "accepted", "done"]);
 const KINDS = new Set<ToolKind>(["limitation", "time", "bundle", "disbursement", "cleaner", "ax", "infotrack", "kindertons", "custom"]);
-const REPEATS = new Set<Repeat>(["once", "daily", "weekly", "biweekly", "monday", "tuesday", "wednesday", "thursday", "friday", "monthly", "quarterly", "annual"]);
+const REPEATS = new Set<Repeat>(["once", "daily", "weekly", "biweekly", "monthly", "quarterly", "annual"]);
 const MODES = new Set<CustomMode>(["sum-by", "add-days", "dedupe"]);
 
 export function buildWorkbook(data: DeskData): Uint8Array {
@@ -174,7 +176,10 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
     .map((row) => {
       const priority = text(row.priority) as Priority;
       const status = text(row.status) as TaskStatus;
-      const repeat = text(row.repeat) as Repeat;
+      const repeatText = text(row.repeat);
+      const legacyDay = repeatText === "monday" || repeatText === "tuesday" || repeatText === "wednesday" || repeatText === "thursday" || repeatText === "friday" ? repeatText : "";
+      const repeat = (legacyDay ? "weekly" : repeatText) as Repeat;
+      const weekday: Weekday | "" = WEEKDAY_CHOICES.find((item) => item.id === (text(row.weekday) || legacyDay))?.id ?? "";
       return {
         id: text(row.id),
         title: text(row.title),
@@ -195,6 +200,7 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
         updatedAt: text(row.updatedAt),
         completedAt: text(row.completedAt),
         repeat: REPEATS.has(repeat) ? repeat : "once",
+        weekday,
         remind: remindMinutes(row.remind),
       };
     })

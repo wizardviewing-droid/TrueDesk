@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("trueDesk", {
   readProfile: (username) => ipcRenderer.invoke("read-profile", username),
   writeProfile: (username, json) => ipcRenderer.invoke("write-profile", username, json),
   deleteProfile: (username) => ipcRenderer.invoke("delete-profile", username),
+  listProfiles: () => ipcRenderer.invoke("list-profiles"),
   readAttachment: (id) => ipcRenderer.invoke("read-attachment", id),
   writeAttachment: (username, id, base64) => ipcRenderer.invoke("write-attachment", username, id, base64),
   claimAttachment: (username, id) => ipcRenderer.invoke("claim-attachment", username, id),

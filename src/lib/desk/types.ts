@@ -1,6 +1,7 @@
 export type Role = "manager" | "office" | "client" | "user";
 export type Priority = "high" | "normal" | "low";
-export type Repeat = "once" | "daily" | "weekly" | "biweekly" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "monthly" | "quarterly" | "annual";
+export type Repeat = "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual";
+export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday";
 export type TaskStatus = "pending" | "accepted" | "done";
 export type Remind = 0 | 5 | 10 | 15 | 30 | "ontime";
 export type ToolKind =
@@ -67,6 +68,7 @@ export type Task = {
   updatedAt: string;
   completedAt: string;
   repeat?: Repeat;
+  weekday?: Weekday | "";
   remind?: Remind;
 };
 
@@ -188,24 +190,32 @@ export function onMyDesk(task: { assigneeId: string; doerId?: string }, userId: 
   return task.assigneeId === userId || task.doerId === userId;
 }
 
-export const REPEAT_CHOICES: { id: Repeat; label: string; day?: number }[] = [
+export const REPEAT_CHOICES: { id: Repeat; label: string }[] = [
   { id: "once", label: "One-off" },
   { id: "daily", label: "Daily" },
   { id: "weekly", label: "Weekly" },
   { id: "biweekly", label: "Biweekly" },
-  { id: "monday", label: "Every Monday", day: 1 },
-  { id: "tuesday", label: "Every Tuesday", day: 2 },
-  { id: "wednesday", label: "Every Wednesday", day: 3 },
-  { id: "thursday", label: "Every Thursday", day: 4 },
-  { id: "friday", label: "Every Friday", day: 5 },
   { id: "monthly", label: "Monthly" },
   { id: "quarterly", label: "Quarterly" },
   { id: "annual", label: "Annual" },
 ];
 
-export function weekdayNumber(repeat: string | undefined): number | null {
-  const found = REPEAT_CHOICES.find((item) => item.id === repeat);
-  return typeof found?.day === "number" ? found.day : null;
+export const WEEKDAY_CHOICES: { id: Weekday; label: string; day: number }[] = [
+  { id: "monday", label: "Monday", day: 1 },
+  { id: "tuesday", label: "Tuesday", day: 2 },
+  { id: "wednesday", label: "Wednesday", day: 3 },
+  { id: "thursday", label: "Thursday", day: 4 },
+  { id: "friday", label: "Friday", day: 5 },
+];
+
+export function weekdayNumber(day: string | undefined): number | null {
+  return WEEKDAY_CHOICES.find((item) => item.id === day)?.day ?? null;
+}
+
+export function taskWeekday(task: { repeat?: string; weekday?: string }): Weekday | "" {
+  if (task.weekday && WEEKDAY_CHOICES.some((item) => item.id === task.weekday)) return task.weekday as Weekday;
+  if (task.repeat && WEEKDAY_CHOICES.some((item) => item.id === task.repeat)) return task.repeat as Weekday;
+  return "";
 }
 
 export function assigneeLabel(id: string, users: { id: string; name: string }[]): string {
@@ -222,11 +232,21 @@ export function remindMinutes(value: unknown): Remind {
   return 0;
 }
 
-export function taskRepeat(task: { repeat?: Repeat }): Repeat {
-  if (task.repeat && REPEAT_CHOICES.some((item) => item.id === task.repeat)) return task.repeat;
+export function taskRepeat(task: { repeat?: string }): Repeat {
+  if (task.repeat && WEEKDAY_CHOICES.some((item) => item.id === task.repeat)) return "weekly";
+  if (task.repeat && REPEAT_CHOICES.some((item) => item.id === task.repeat)) return task.repeat as Repeat;
   return "once";
 }
 
 export function repeatLabel(repeat: Repeat | undefined): string {
   return REPEAT_CHOICES.find((item) => item.id === repeat)?.label ?? "One-off";
+}
+
+export function scheduleLabel(task: { repeat?: string; weekday?: string }): string {
+  const repeat = taskRepeat(task);
+  const day = taskWeekday(task);
+  if (repeat === "once" || !day || repeat === "daily") return repeatLabel(repeat);
+  const name = WEEKDAY_CHOICES.find((item) => item.id === day)?.label ?? day;
+  if (repeat === "weekly") return `Every ${name}`;
+  return `${name} · ${repeatLabel(repeat)}`;
 }

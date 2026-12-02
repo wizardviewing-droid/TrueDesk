@@ -10,6 +10,7 @@ export type DeskDisk = {
   readProfile: (username: string) => Promise<string | null>;
   writeProfile: (username: string, json: string) => Promise<DiskStatus>;
   deleteProfile: (username: string) => Promise<void>;
+  listProfiles: () => Promise<string[]>;
   readAttachment: (id: string) => Promise<string | null>;
   writeAttachment: (username: string, id: string, base64: string) => Promise<DiskStatus>;
   claimAttachment: (username: string, id: string) => Promise<void>;
@@ -58,6 +59,7 @@ function previewDisk(): DeskDisk {
     deleteProfile: async (username) => {
       preview.profiles.delete(username);
     },
+    listProfiles: async () => [...preview.profiles.values()],
     readAttachment: async (id) => {
       for (const [key, value] of preview.files) {
         if (key === id || key.endsWith(`/${id}`)) return value;
@@ -125,6 +127,7 @@ function sharedDisk(api: SharedApi): DeskDisk {
     readProfile: (username) => api.readProfile(username),
     writeProfile: (username, json) => api.writeProfile(username, json),
     deleteProfile: (username) => api.deleteProfile(username),
+    listProfiles: () => api.listProfiles(),
     readAttachment: (id) => api.readAttachment(id),
     writeAttachment: (username, id, base64) => api.writeAttachment(username, id, base64),
     claimAttachment: (username, id) => api.claimAttachment(username, id),

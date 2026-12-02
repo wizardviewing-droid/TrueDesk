@@ -43,6 +43,7 @@ declare global {
       readProfile: (username: string) => Promise<string | null>;
       writeProfile: (username: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
       deleteProfile: (username: string) => Promise<void>;
+      listProfiles: () => Promise<string[]>;
       readAttachment: (id: string) => Promise<string | null>;
       writeAttachment: (username: string, id: string, base64: string) => Promise<{ application: boolean; backup: boolean }>;
       claimAttachment: (username: string, id: string) => Promise<void>;

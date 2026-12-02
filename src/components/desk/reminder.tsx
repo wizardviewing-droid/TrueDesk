@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { occursOn, parseISODate, todayISO } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { remindMinutes, seesTeamTask, taskRepeat, type Task } from "@/lib/desk/types";
+import { remindMinutes, seesTeamTask, taskRepeat, taskWeekday, type Task } from "@/lib/desk/types";
 
 const seen = new Set<string>();
 let audio: AudioContext | null = null;
@@ -19,7 +19,7 @@ function due(task: Task, now: Date): boolean {
   const minutes = task.remind === "ontime" ? 0 : remindMinutes(task.remind);
   if (typeof minutes !== "number" || (minutes === 0 && task.remind !== "ontime") || task.status === "done" || !task.time) return false;
   const today = todayISO(now);
-  if (!occursOn(task.date, taskRepeat(task), today)) return false;
+  if (!occursOn(task.date, taskRepeat(task), today, taskWeekday(task))) return false;
   const start = clock(today, task.time);
   if (!start) return false;
   start.setMinutes(start.getMinutes() - minutes);

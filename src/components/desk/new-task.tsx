@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { todayISO } from "@/lib/desk/dates";
 import { useDesk, takeCreatedIds } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
 export function NewTaskDialog() {
   const data = useDesk((s) => s.data);
@@ -16,6 +16,7 @@ export function NewTaskDialog() {
   const [remind, setRemind] = useState<Remind>(0);
   const [priority, setPriority] = useState<Priority>("normal");
   const [repeat, setRepeat] = useState<Repeat>("once");
+  const [weekday, setWeekday] = useState<Weekday | "">("");
   const [assigneeId, setAssigneeId] = useState(user?.id ?? "");
   const [doerId, setDoerId] = useState("");
   const [note, setNote] = useState("");
@@ -35,6 +36,7 @@ export function NewTaskDialog() {
         remind,
         priority,
         repeat,
+        weekday: repeat === "once" || repeat === "daily" ? "" : weekday,
         assigneeId: assigneeId || user!.id,
         doerId,
       },
@@ -91,6 +93,15 @@ export function NewTaskDialog() {
               <option value="high">High</option>
               <option value="normal">Normal</option>
               <option value="low">Low</option>
+            </select>
+          </label>
+          <label>
+            <span className="label">Day</span>
+            <select className="input" value={weekday} onChange={(event) => setWeekday(event.target.value as Weekday | "")}>
+              <option value="">The date I set</option>
+              {WEEKDAY_CHOICES.map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+              ))}
             </select>
           </label>
           <label>

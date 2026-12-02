@@ -3,7 +3,7 @@ import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, teamMembers, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
 export function TaskDrawer() {
   const data = useDesk((s) => s.data);
@@ -96,6 +96,15 @@ export function TaskDrawer() {
             <label>
               <span className="label">Date</span>
               <input className="input" type="date" value={task.date} onChange={(event) => moveTask(task.id, event.target.value)} />
+            </label>
+            <label>
+              <span className="label">Day</span>
+              <select className="input" value={taskWeekday(task)} onChange={(event) => updateTask(task.id, { weekday: event.target.value as Weekday | "" })}>
+                <option value="">The date I set</option>
+                {WEEKDAY_CHOICES.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
             </label>
             <label>
               <span className="label">Repeats</span>

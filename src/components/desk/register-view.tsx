@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate } from "@/lib/desk/dates";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, REPEAT_CHOICES, repeatLabel, seesTeamTask, statusLabel, taskRepeat, type Priority, type Repeat, type SheetName, type Task, type TaskStatus } from "@/lib/desk/types";
+import { assigneeLabel, REPEAT_CHOICES, scheduleLabel, seesTeamTask, statusLabel, taskRepeat, type Priority, type Repeat, type SheetName, type Task, type TaskStatus } from "@/lib/desk/types";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -284,7 +284,7 @@ function TaskGrid({
                     {item.status === "done" ? "✓" : ""}
                   </span>
                 ) : (
-                  <span className="truncate">{itemColumn.kind === "repeat" ? repeatLabel(taskRepeat(item)) : value}</span>
+                  <span className="truncate">{itemColumn.kind === "repeat" ? scheduleLabel(item) : value}</span>
                 )}
               </div>
             );
