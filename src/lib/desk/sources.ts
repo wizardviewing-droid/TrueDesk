@@ -5,7 +5,7 @@ export type MacroNeed = {
   folder?: boolean;
 };
 
-export const MACRO_NEEDS: Record<"ax" | "infotrack" | "kindertons" | "letters", MacroNeed[]> = {
+export const MACRO_NEEDS: Record<"ax" | "infotrack" | "kindertons" | "letters" | "transfers", MacroNeed[]> = {
   ax: [
     {
       id: "cases",
@@ -43,6 +43,19 @@ export const MACRO_NEEDS: Record<"ax" | "infotrack" | "kindertons" | "letters", 
       id: "emails",
       title: "Email list",
       detail: "The workbook with the Data1 sheet. Column A is the matter number and column B is the email address.",
+    },
+  ],
+  transfers: [
+    {
+      id: "report",
+      title: "Today's report",
+      detail: "The accounts export. The usual file is Y:\\accounts\\Transfers\\LATEST RAW DATA.xls",
+    },
+    {
+      id: "sheets",
+      title: "Saved daily sheets",
+      detail: "Each day's sheet is written here, with the date in the file name. Comments are kept separately and come back on the next upload.",
+      folder: true,
     },
   ],
 };

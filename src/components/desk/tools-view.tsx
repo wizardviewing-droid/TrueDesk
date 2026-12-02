@@ -7,7 +7,9 @@ import { downloadBytes, bytesToBase64, openOutlook, resultWorkbook, runTool, XLS
 import type { DeskTool } from "@/lib/desk/types";
 import { filesFromPath, pickFilePath, pickFolderPath } from "@/lib/desk/desktop";
 import { LettersDesk } from "@/components/desk/letters-view";
+import { TransfersDesk } from "@/components/desk/transfers-view";
 import { LETTER_PATHS } from "@/lib/desk/letters";
+import { TRANSFER_PATHS } from "@/lib/desk/transfers";
 import { sourceFolderFiles } from "@/lib/desk/storage";
 
 export function ToolsView() {
@@ -77,9 +79,9 @@ function ToolSettings({
   onSave: (paths: Record<string, string>) => void;
   onDelete: () => void;
 }) {
-  const needs = tool.kind === "ax" || tool.kind === "infotrack" || tool.kind === "kindertons" || tool.kind === "letters" ? MACRO_NEEDS[tool.kind] : [];
+  const needs = tool.kind === "ax" || tool.kind === "infotrack" || tool.kind === "kindertons" || tool.kind === "letters" || tool.kind === "transfers" ? MACRO_NEEDS[tool.kind] : [];
   const [paths, setPaths] = useState<Record<string, string>>(() =>
-    Object.fromEntries(needs.map((need) => [need.id, tool.lookups?.find((item) => item.id === need.id)?.path || LETTER_PATHS[need.id] || ""])),
+    Object.fromEntries(needs.map((need) => [need.id, tool.lookups?.find((item) => item.id === need.id)?.path || LETTER_PATHS[need.id] || TRANSFER_PATHS[need.id as keyof typeof TRANSFER_PATHS] || ""])),
   );
   const [note, setNote] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -157,11 +159,16 @@ function isLetters(tool: DeskTool): boolean {
   return tool.kind === "letters" || tool.id === "tool-letters" || /letters and sf/i.test(tool.name);
 }
 
+function isTransfers(tool: DeskTool): boolean {
+  return tool.kind === "transfers" || tool.id === "tool-transfers";
+}
+
 function toolLook(kind: string): { wash: string; ink: string; chip: string; eyebrow: string } {
   if (kind === "ax") return { wash: "from-[#0c1c4d] via-[#16356f] to-[#1e4f8a]", ink: "text-paper", chip: "bg-[#1e4f8a]", eyebrow: "Remittance" };
   if (kind === "infotrack") return { wash: "from-[#0c4f4a] via-[#0f6e66] to-[#1a9488]", ink: "text-paper", chip: "bg-[#0f6e66]", eyebrow: "Ledgers" };
   if (kind === "kindertons") return { wash: "from-[#fff1c2] via-[#f0c14a] to-[#e2ae32]", ink: "text-navy", chip: "bg-[#e2ae32]", eyebrow: "Court fees" };
   if (kind === "letters") return { wash: "from-[#14361f] via-[#1f6b3a] to-[#2f9a55]", ink: "text-paper", chip: "bg-[#1f6b3a]", eyebrow: "Letters" };
+  if (kind === "transfers") return { wash: "from-[#142033] via-[#1d3b4a] to-[#2f6f6a]", ink: "text-paper", chip: "bg-[#2f6f6a]", eyebrow: "Transfers" };
   return { wash: "from-[#eef6ff] via-[#f6f1ff] to-[#fff6dc]", ink: "text-navy", chip: "bg-[#d9ebff]", eyebrow: "Desk tool" };
 }
 
@@ -210,7 +217,32 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
     setDropKey((key) => key + 1);
   }
 
-  const look = toolLook(isLetters(tool) ? "letters" : tool.kind);
+  const look = toolLook(isTransfers(tool) ? "transfers" : isLetters(tool) ? "letters" : tool.kind);
+
+  if (isTransfers(tool)) {
+    return (
+      <section className="card overflow-hidden">
+        <div className={cx("relative overflow-hidden bg-linear-to-br px-6 py-6", look.wash, look.ink)}>
+          <p className="text-[11px] font-semibold tracking-[0.16em] uppercase opacity-80">{look.eyebrow}</p>
+          <h2 className="mt-1 text-3xl font-semibold">{tool.name}</h2>
+          <p className="mt-2 max-w-2xl text-sm opacity-90">Load the daily report. Click a tile and that category opens as a sheet. Comments stay on the matter for the next upload.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onSettings}>
+              <Settings className="size-4" aria-hidden="true" />
+              Settings
+            </button>
+            <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onPin}>
+              <Pin className="size-4" aria-hidden="true" />
+              {tool.pinned ? "Unpin" : "Pin to menu"}
+            </button>
+          </div>
+        </div>
+        <div className="px-5 py-5">
+          <TransfersDesk tool={tool} />
+        </div>
+      </section>
+    );
+  }
 
   if (isLetters(tool)) {
     return (

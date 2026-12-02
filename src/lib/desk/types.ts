@@ -13,6 +13,7 @@ export type ToolKind =
   | "infotrack"
   | "kindertons"
   | "letters"
+  | "transfers"
   | "custom";
 export type CustomMode = "sum-by" | "add-days" | "dedupe";
 export type View = "today" | "calendar" | "register" | "tools" | "people";

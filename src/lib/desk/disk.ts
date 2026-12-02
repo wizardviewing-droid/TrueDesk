@@ -22,6 +22,8 @@ export type DeskDisk = {
   deleteTaskCopy: (taskId: string) => Promise<void>;
   readTeamTasks: () => Promise<string[]>;
   readRelease: () => Promise<string | null>;
+  readTransfers: () => Promise<string | null>;
+  writeTransfers: (json: string) => Promise<DiskStatus>;
 };
 
 const preview = {
@@ -33,6 +35,7 @@ const preview = {
   inbox: new Map<string, string>(),
   teamTasks: new Map<string, string>(),
   release: null as string | null,
+  transfers: null as string | null,
 };
 
 const both: DiskStatus = { application: true, backup: true };
@@ -100,6 +103,11 @@ function previewDisk(): DeskDisk {
     },
     readTeamTasks: async () => [...preview.teamTasks.values()],
     readRelease: async () => preview.release,
+    readTransfers: async () => preview.transfers,
+    writeTransfers: async (json) => {
+      preview.transfers = json;
+      return both;
+    },
   };
 }
 
@@ -127,6 +135,8 @@ function sharedDisk(api: SharedApi): DeskDisk {
     deleteTaskCopy: (taskId) => api.deleteTaskCopy(taskId),
     readTeamTasks: () => api.readTeamTasks(),
     readRelease: () => api.readRelease(),
+    readTransfers: () => api.readTransfers(),
+    writeTransfers: (json) => api.writeTransfers(json),
   };
 }
 

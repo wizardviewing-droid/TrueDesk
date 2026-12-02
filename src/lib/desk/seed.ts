@@ -44,6 +44,17 @@ export function buildSeed(): DeskData {
           { id: "lists", path: "Y:\\accounts\\BANK UPLOADS & PAYMENTS\\LETTERS TO BE SENT" },
         ],
       },
+      {
+        id: "tool-transfers",
+        name: "Client to office transfers",
+        description: "Load the daily transfer report. Comments stay on the matter and come back the next day.",
+        kind: "transfers",
+        pinned: false,
+        lookups: [
+          { id: "report", path: "Y:\\accounts\\Transfers\\LATEST RAW DATA.xls" },
+          { id: "sheets", path: "Y:\\accounts\\Transfers" },
+        ],
+      },
     ],
     activity: [],
     notices: [],

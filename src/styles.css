@@ -199,6 +199,57 @@
     position: relative;
     z-index: 1;
   }
+  .transfer-sheet {
+    max-height: calc(100dvh - 18rem);
+    overflow: auto;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    background: var(--color-card);
+  }
+  .transfer-head,
+  .transfer-row {
+    display: grid;
+    grid-template-columns:
+      8.5rem minmax(14rem, 1.5fr) 8.5rem 7.5rem 7.5rem 7rem 7.5rem 8rem 8rem 8rem 7.5rem 12rem minmax(16rem, 1.8fr) 6.5rem;
+    min-width: 124rem;
+  }
+  .transfer-dropped-head,
+  .transfer-dropped-row {
+    display: grid;
+    grid-template-columns: 8.5rem minmax(14rem, 1fr) minmax(18rem, 2fr);
+    min-width: 48rem;
+  }
+  .transfer-head .cell,
+  .transfer-dropped-head .cell {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .transfer-head .cell:first-child,
+  .transfer-row .cell:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  .transfer-head .cell:first-child {
+    top: 0;
+    z-index: 3;
+  }
+  .transfer-row.is-ready .cell:first-child {
+    box-shadow: inset 4px 0 0 #1f6b3a;
+  }
+  .transfer-row.is-unbilled .cell:first-child {
+    box-shadow: inset 4px 0 0 #e6c200;
+  }
+  .transfer-row.is-short .cell:first-child {
+    box-shadow: inset 4px 0 0 #b42318;
+  }
+  .transfer-row.is-disbs .cell:first-child {
+    box-shadow: inset 4px 0 0 #1e4f8a;
+  }
+  .transfer-row.is-exact .cell:first-child {
+    box-shadow: inset 4px 0 0 #c45c12;
+  }
   .drawer {
     width: min(34rem, 100%);
   }

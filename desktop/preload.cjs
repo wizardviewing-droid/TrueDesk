@@ -30,4 +30,6 @@ contextBridge.exposeInMainWorld("trueDesk", {
   deleteTaskCopy: (taskId) => ipcRenderer.invoke("delete-task-copy", taskId),
   readTeamTasks: () => ipcRenderer.invoke("read-team-tasks"),
   readRelease: () => ipcRenderer.invoke("read-release"),
+  readTransfers: () => ipcRenderer.invoke("read-transfers"),
+  writeTransfers: (json) => ipcRenderer.invoke("write-transfers", json),
 });

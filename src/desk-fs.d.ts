@@ -54,6 +54,8 @@ declare global {
       deleteTaskCopy: (taskId: string) => Promise<void>;
       readTeamTasks: () => Promise<string[]>;
       readRelease: () => Promise<string | null>;
+      readTransfers: () => Promise<string | null>;
+      writeTransfers: (json: string) => Promise<{ application: boolean; backup: boolean }>;
     };
   }
 }

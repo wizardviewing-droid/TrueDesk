@@ -586,6 +586,17 @@ ipcMain.handle("read-release", async () => {
   return buf ? buf.toString("utf8") : null;
 });
 
+ipcMain.handle("read-transfers", async () => {
+  const application = await readOptional(path.join(ROOTS.application, "transfers", "comments.json"));
+  const backup = await readOptional(path.join(ROOTS.backup, "transfers", "comments.json"));
+  return newerText([application && application.toString("utf8"), backup && backup.toString("utf8")]);
+});
+
+ipcMain.handle("write-transfers", async (_event, json) => {
+  if (typeof json !== "string" || !json || json.length > 8_000_000) throw new Error("The transfer comments could not be saved.");
+  return writeBoth(["transfers", "comments.json"], json);
+});
+
 const LOCAL_EXE = path.join(LOCAL_DIR, "TrueDesk.exe");
 const SHARED_EXE = path.join(APPLICATION, "TrueDesk.exe");
 const INSTALLED_STAMP = path.join(LOCAL_DIR, "installed.json");

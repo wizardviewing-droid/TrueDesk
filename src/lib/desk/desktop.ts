@@ -8,6 +8,8 @@ type DesktopApi = {
   lettersDir?: (folder: string) => Promise<{ name: string; path: string }[]>;
   lettersWrite?: (payload: { root: string; year?: string; month?: string; name?: string; filePath?: string; base64: string }) => Promise<string>;
   lettersRename?: (payload: { root: string; filePath: string }) => Promise<string>;
+  readTransfers?: () => Promise<string | null>;
+  writeTransfers?: (json: string) => Promise<{ application: boolean; backup: boolean }>;
   openOutlook: (payload: {
     to: string;
     cc: string;
@@ -53,4 +55,24 @@ export async function filesFromPath(target: string): Promise<File[]> {
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     return new File([bytes], row.name);
   });
+}
+
+export async function readTransferFile(): Promise<string | null> {
+  const api = desktopApi();
+  if (!api?.readTransfers) return null;
+  return api.readTransfers();
+}
+
+export async function writeTransferFile(json: string): Promise<void> {
+  const api = desktopApi();
+  if (!api?.writeTransfers) return;
+  await api.writeTransfers(json);
+}
+
+export async function saveNamedSheet(folder: string, name: string, base64: string): Promise<string> {
+  const api = desktopApi();
+  if (!api?.lettersWrite) throw new Error("Today's sheet can be saved from the Windows app.");
+  const base = folder.trim().replace(/[\\/]+$/, "");
+  const sep = base.includes("\\") ? "\\" : "/";
+  return api.lettersWrite({ root: base, filePath: `${base}${sep}${name}`, base64 });
 }
