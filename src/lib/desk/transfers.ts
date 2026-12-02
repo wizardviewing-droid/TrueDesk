@@ -38,7 +38,7 @@ export const TRANSFER_BANDS: { id: TransferBand | "all"; title: string; detail: 
   { id: "all", title: "All", detail: "Every matter on today's report" },
   { id: "ready", title: "Ready", detail: "Unpaid bill less unpaid purchase ledger, and the client balance covers it" },
   { id: "short", title: "Short", detail: "Part of the bill is transferable, but the client balance does not cover it" },
-  { id: "matched", title: "Balances match", detail: "The office balance and the client balance are the same" },
+  { id: "matched", title: "Balances match", detail: "The balances match and the unpaid bill can be transferred" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
 ];
 
@@ -102,17 +102,19 @@ function settledText(value: unknown): string {
 }
 
 export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" | "leave" | "gap" | "comment" | "fresh" | "linked">): Pick<TransferRow, "bands" | "canTransfer" | "leave" | "gap"> {
-  const { bills, pl, office, clientBalance, settled } = row;
+  const { bills, disbs, pl, office, clientBalance, settled } = row;
   const billed = Math.max(0, bills - Math.max(pl, 0));
   const canTransfer = Math.min(Math.max(clientBalance, 0), billed);
   const gap = Math.max(0, billed - Math.max(clientBalance, 0));
   const covered = billed > PENNY && clientBalance + PENNY >= billed;
-  const matched = Math.abs(Math.abs(office) - clientBalance) <= 0.02 && Math.abs(office) > PENNY && clientBalance > PENNY;
+  const balance = Math.abs(office);
+  const unpaidBalance = (Math.abs(disbs) > PENNY && Math.abs(balance - Math.abs(disbs)) <= 0.02) || (Math.abs(pl) > PENNY && Math.abs(balance - Math.abs(pl)) <= 0.02);
+  const matched = covered && !unpaidBalance && Math.abs(balance - clientBalance) <= 0.02 && balance > PENNY && clientBalance > PENNY;
   const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
   const can = pence(canTransfer);
   const left = pence(Math.max(0, clientBalance - canTransfer));
   const shortfall = pence(gap);
-  const band: TransferBand | null = covered ? "ready" : billed > PENNY ? "short" : matched ? "matched" : settledOn ? "settled" : null;
+  const band: TransferBand | null = matched ? "matched" : covered ? "ready" : billed > PENNY ? "short" : settledOn ? "settled" : null;
   return { bands: band ? [band] : [], canTransfer: can, leave: left, gap: shortfall };
 }
 
@@ -142,6 +144,53 @@ export function parseTransferReport(bytes: ArrayBuffer | Uint8Array): Omit<Trans
     rows.push({ ...base, ...classifyTransfer(base) });
   }
   return rows;
+}
+
+export function parseSavedSheet(bytes: ArrayBuffer | Uint8Array): { rows: Omit<TransferRow, "comment" | "fresh" | "linked">[]; comments: Record<string, string> } {
+  const book = XLSX.read(bytes, { type: "array", cellDates: true });
+  const sheet = book.Sheets[book.SheetNames[0]];
+  if (!sheet) return { rows: [], comments: {} };
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "" });
+  const header = grid.findIndex((row) => matterText(row?.[0]).toLowerCase() === "matter" && String(row?.[4] ?? "").toLowerCase().includes("bill"));
+  if (header < 0) return { rows: [], comments: {} };
+  const titles = (grid[header] ?? []).map((cell) => String(cell ?? "").trim().toLowerCase());
+  const at = (name: string) => titles.findIndex((title) => title === name);
+  const rows: Omit<TransferRow, "comment" | "fresh" | "linked">[] = [];
+  const comments: Record<string, string> = {};
+  for (const line of grid.slice(header + 1)) {
+    const matter = matterText(line?.[at("matter")]);
+    if (!matter || matter.toLowerCase() === "matter") continue;
+    const base = {
+      matter,
+      client: String(line?.[at("client")] ?? "").trim(),
+      matterType: String(line?.[at("type")] ?? "").trim(),
+      worktype: String(line?.[at("work type")] ?? "").trim(),
+      bills: asNumber(line?.[at("unpaid bills")]),
+      disbs: asNumber(line?.[at("unpaid disbs")]),
+      pl: asNumber(line?.[at("unpaid pl")]),
+      office: asNumber(line?.[at("office balance")]),
+      clientBalance: asNumber(line?.[at("client balance")]),
+      settled: settledText(line?.[at("settled")]),
+    };
+    const comment = String(line?.[at("comment")] ?? "").trim();
+    if (comment) comments[matter] = comment;
+    rows.push({ ...base, ...classifyTransfer(base) });
+  }
+  return { rows, comments };
+}
+
+export function recentTransferSheets(names: { name: string; path: string }[], today = new Date()): { name: string; path: string }[] {
+  const cutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 31).getTime();
+  return names
+    .flatMap((item) => {
+      const match = item.name.match(/^Transfers - (\d{2})\.(\d{2})\.(\d{4})\.xlsx$/i);
+      if (!match) return [];
+      const date = new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+      if (Number.isNaN(date.getTime()) || date.getTime() < cutoff) return [];
+      return [{ name: item.name, path: item.path, time: date.getTime() }];
+    })
+    .sort((a, b) => b.time - a.time)
+    .map(({ name, path }) => ({ name, path }));
 }
 
 export function withMemory(rows: Omit<TransferRow, "comment" | "fresh" | "linked">[], memory: TransferMemory): { rows: TransferRow[]; dropped: { matter: string; client: string; comment: string }[] } {

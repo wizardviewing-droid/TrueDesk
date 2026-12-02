@@ -69,6 +69,12 @@ export async function writeTransferFile(json: string): Promise<void> {
   await api.writeTransfers(json);
 }
 
+export async function listFolder(folder: string): Promise<{ name: string; path: string }[]> {
+  const api = desktopApi();
+  if (!api?.lettersDir) return [];
+  return api.lettersDir(folder);
+}
+
 export async function saveNamedSheet(folder: string, name: string, base64: string): Promise<string> {
   const api = desktopApi();
   if (!api?.lettersWrite) throw new Error("Today's sheet can be saved from the Windows app.");

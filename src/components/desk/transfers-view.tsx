@@ -3,7 +3,7 @@ import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate } from "@/lib/desk/dates";
-import { filesFromPath, pickFilePath, saveNamedSheet } from "@/lib/desk/desktop";
+import { filesFromPath, listFolder, pickFilePath, saveNamedSheet } from "@/lib/desk/desktop";
 import { deskDisk } from "@/lib/desk/disk";
 import { useDesk } from "@/lib/desk/store";
 import { bytesToBase64 } from "@/lib/desk/tools-run";
@@ -12,7 +12,9 @@ import {
   emptyMemory,
   money,
   parseMemory,
+  parseSavedSheet,
   parseTransferReport,
+  recentTransferSheets,
   transferFileName,
   transferWorkbook,
   withMemory,
@@ -41,6 +43,9 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const [rows, setRows] = useState<TransferRow[]>([]);
   const [band, setBand] = useState<TransferBand | "all" | null>(null);
   const [pending, setPending] = useState<TransferRow | null>(null);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archive, setArchive] = useState<{ name: string; path: string }[]>([]);
+  const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -67,10 +72,56 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
       setBand("all");
       setLoaded(file.name);
       setLoadId((value) => value + 1);
+      setArchived(false);
       await deskDisk().writeTransfers(JSON.stringify(nextMemory));
       setNote(await saveSheet(joined.rows));
     } catch (error) {
       setNote(error instanceof Error ? error.message : "That report could not be loaded.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openArchive(path: string, name: string) {
+    setBusy(true);
+    setNote("");
+    setArchiveOpen(false);
+    try {
+      const files = await filesFromPath(path);
+      const file = files[0];
+      if (!file) throw new Error("That sheet could not be read.");
+      const saved = parseSavedSheet(await file.arrayBuffer());
+      if (!saved.rows.length) throw new Error("That sheet has no matters.");
+      const memory = parseMemory(await deskDisk().readTransfers());
+      memoryRef.current = memory;
+      const joined = withMemory(saved.rows, memory);
+      setRows(joined.rows.map((row) => ({ ...row, comment: memory.comments[row.matter] || saved.comments[row.matter] || "" })));
+      setBand("all");
+      setLoaded(name);
+      setLoadId((value) => value + 1);
+      setArchived(true);
+      setNote("This is a saved sheet. A comment you change is kept for the next report.");
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "That sheet could not be opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function showArchive() {
+    const folder = sheetFolder.trim();
+    if (!folder) {
+      setNote("Choose the sheet folder in settings. Each day's sheet is kept there for a month.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const files = recentTransferSheets(await listFolder(folder));
+      setArchive(files);
+      setArchiveOpen(true);
+      if (!files.length) setNote("No saved sheets from the last month yet. Today's sheet is kept when you load a report.");
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "The archive could not be read.");
     } finally {
       setBusy(false);
     }
@@ -120,7 +171,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     setRows(nextRows);
     try {
       await deskDisk().writeTransfers(JSON.stringify(nextMemory));
-      setNote(await saveSheet(nextRows));
+      setNote(archived ? "Comment kept. It will come through on the next report." : await saveSheet(nextRows));
     } catch (error) {
       showToast(error instanceof Error ? error.message : "That comment could not be saved.");
     }
@@ -180,10 +231,11 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
 
   if (rows.length) {
     return (
-      <div className="fixed inset-0 z-40 flex flex-col bg-card">
+      <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-          <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); setPending(null); }}>Close</button>
+          <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); setPending(null); setArchiveOpen(false); }}>Close</button>
           <p className="font-semibold text-navy">{loaded}</p>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void showArchive()}>Archive</button>
           <p className="text-sm text-muted">Can transfer is the unpaid bill less the unpaid purchase ledger. Unpaid disbursements are not included.</p>
           <input className="input ml-auto max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
@@ -200,8 +252,17 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
             </button>
           ))}
         </div>
+        {archiveOpen ? (
+          <div className="flex max-h-40 flex-wrap gap-2 overflow-auto border-b border-line px-3 py-2">
+            {archive.length ? archive.map((item) => (
+              <button key={item.path} type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
+                {item.name.replace(/\.xlsx$/i, "")}
+              </button>
+            )) : <p className="text-sm text-muted">No sheets from the last month.</p>}
+          </div>
+        ) : null}
         {note ? <p className="px-3 pb-1 text-sm text-navy">{note}</p> : null}
-        <div className="min-h-0 flex-1">{sheet}</div>
+        <div className="min-h-0 flex-1 overflow-hidden">{sheet}</div>
         {pending ? (
           <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4">
             <div className="w-full max-w-md rounded-xl bg-card p-5 text-navy shadow-lg">
@@ -270,7 +331,19 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void chooseFile()}>
           Choose a file
         </button>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void showArchive()}>
+          Archive
+        </button>
       </div>
+      {archiveOpen ? (
+        <div className="flex flex-wrap gap-2">
+          {archive.length ? archive.map((item) => (
+            <button key={item.path} type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
+              {item.name.replace(/\.xlsx$/i, "")}
+            </button>
+          )) : <p className="text-sm text-muted">No sheets from the last month.</p>}
+        </div>
+      ) : null}
       {note ? <p className="text-sm text-navy">{note}</p> : null}
     </div>
   );
