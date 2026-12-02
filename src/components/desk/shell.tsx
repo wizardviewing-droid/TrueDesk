@@ -87,7 +87,7 @@ export function Shell() {
   if (!user || !data) return null;
   const today = todayISO();
   const attention = data.tasks.filter(
-    (task) => task.assigneeId === user.id && task.status !== "done" && task.status !== "pending" && task.date && task.date <= today,
+    (task) => (task.assigneeId === user.id || task.doerId === user.id) && task.status !== "done" && task.status !== "pending" && task.date && task.date <= today,
   ).length;
   const pending = data.tasks.filter((task) => task.assigneeId === user.id && task.status === "pending").length;
   const unread = (data.notices ?? []).filter((notice) => notice.userId === user.id && !notice.read);

@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { useEffect, useState } from "react";
 import { parseISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
+import { playAlert } from "@/components/desk/reminder";
 
 export function AcceptModal() {
   const data = useDesk((s) => s.data);
@@ -24,6 +25,7 @@ export function AcceptModal() {
   useEffect(() => {
     if (!signature) return;
     setOpen(true);
+    playAlert(2);
     void window.trueDesk?.focusWindow?.();
   }, [signature]);
 
@@ -133,6 +135,7 @@ export function DeskAlert() {
 
   useEffect(() => {
     if (!notice || pending) return;
+    playAlert(2);
     void window.trueDesk?.focusWindow?.();
   }, [notice?.id, pending]);
 

@@ -24,6 +24,7 @@ declare global {
       lettersWrite?: (payload: { root: string; year?: string; month?: string; name?: string; filePath?: string; base64: string }) => Promise<string>;
       lettersRename?: (payload: { root: string; filePath: string }) => Promise<string>;
       focusWindow?: () => Promise<void>;
+      playSound?: (times?: number) => Promise<void>;
       clearAttention?: () => Promise<void>;
       openOutlook: (payload: {
         to: string;

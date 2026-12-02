@@ -1,6 +1,6 @@
 export type Role = "manager" | "office" | "client" | "user";
 export type Priority = "high" | "normal" | "low";
-export type Repeat = "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual";
+export type Repeat = "once" | "daily" | "weekly" | "biweekly" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "monthly" | "quarterly" | "annual";
 export type TaskStatus = "pending" | "accepted" | "done";
 export type Remind = 0 | 5 | 10 | 15 | 30 | "ontime";
 export type ToolKind =
@@ -59,6 +59,7 @@ export type Task = {
   time: string;
   ownerId: string;
   assigneeId: string;
+  doerId?: string;
   assignerId: string;
   managerAssigned: boolean;
   returnNote: string;
@@ -176,6 +177,37 @@ export function seesTeamTask(assigneeId: string, role: Role): boolean {
   return group !== null && group === role;
 }
 
+export function teamMembers<T extends { id: string; role: Role }>(users: T[], assigneeId: string): T[] {
+  if (!isAssignGroup(assigneeId)) return [];
+  if (assigneeId === "group:all") return users;
+  const role = groupRole(assigneeId);
+  return role ? users.filter((person) => person.role === role) : [];
+}
+
+export function onMyDesk(task: { assigneeId: string; doerId?: string }, userId: string): boolean {
+  return task.assigneeId === userId || task.doerId === userId;
+}
+
+export const REPEAT_CHOICES: { id: Repeat; label: string; day?: number }[] = [
+  { id: "once", label: "One-off" },
+  { id: "daily", label: "Daily" },
+  { id: "weekly", label: "Weekly" },
+  { id: "biweekly", label: "Biweekly" },
+  { id: "monday", label: "Every Monday", day: 1 },
+  { id: "tuesday", label: "Every Tuesday", day: 2 },
+  { id: "wednesday", label: "Every Wednesday", day: 3 },
+  { id: "thursday", label: "Every Thursday", day: 4 },
+  { id: "friday", label: "Every Friday", day: 5 },
+  { id: "monthly", label: "Monthly" },
+  { id: "quarterly", label: "Quarterly" },
+  { id: "annual", label: "Annual" },
+];
+
+export function weekdayNumber(repeat: string | undefined): number | null {
+  const found = REPEAT_CHOICES.find((item) => item.id === repeat);
+  return typeof found?.day === "number" ? found.day : null;
+}
+
 export function assigneeLabel(id: string, users: { id: string; name: string }[]): string {
   if (id === "group:all") return "All users";
   const group = groupRole(id);
@@ -191,16 +223,10 @@ export function remindMinutes(value: unknown): Remind {
 }
 
 export function taskRepeat(task: { repeat?: Repeat }): Repeat {
-  if (task.repeat === "daily" || task.repeat === "weekly" || task.repeat === "biweekly" || task.repeat === "monthly" || task.repeat === "quarterly" || task.repeat === "annual") return task.repeat;
+  if (task.repeat && REPEAT_CHOICES.some((item) => item.id === task.repeat)) return task.repeat;
   return "once";
 }
 
 export function repeatLabel(repeat: Repeat | undefined): string {
-  if (repeat === "daily") return "Daily";
-  if (repeat === "weekly") return "Weekly";
-  if (repeat === "biweekly") return "Biweekly";
-  if (repeat === "monthly") return "Monthly";
-  if (repeat === "quarterly") return "Quarterly";
-  if (repeat === "annual") return "Annual";
-  return "One-off";
+  return REPEAT_CHOICES.find((item) => item.id === repeat)?.label ?? "One-off";
 }

@@ -1,3 +1,5 @@
+import { weekdayNumber } from "@/lib/desk/types";
+
 export function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -60,11 +62,13 @@ export function addMonthsISO(iso: string, months: number): string {
   return toISODate(d);
 }
 
-export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual", today = todayISO()): string {
+export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "biweekly" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "monthly" | "quarterly" | "annual", today = todayISO()): string {
   const step = (iso: string) => {
+    const weekday = weekdayNumber(repeat);
     if (repeat === "daily") return addDays(iso, 1);
     if (repeat === "weekly") return addDays(iso, 7);
     if (repeat === "biweekly") return addDays(iso, 14);
+    if (weekday !== null) return nextWeekday(iso, weekday);
     if (repeat === "monthly") return addMonthsISO(iso, 1);
     if (repeat === "quarterly") return addMonthsISO(iso, 3);
     return addYearsISO(iso, 1);
@@ -126,13 +130,31 @@ function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual",
   return false;
 }
 
-export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string): boolean {
+function nextWeekday(iso: string, weekday: number): string {
+  const current = parseISODate(iso).getDay();
+  let delta = (weekday - current + 7) % 7;
+  if (delta === 0) delta = 7;
+  return addDays(iso, delta);
+}
+
+function weekdayMatch(anchor: string, weekday: number, iso: string): boolean {
+  for (let ahead = 0; ahead <= 6; ahead += 1) {
+    const nominal = addDays(iso, ahead);
+    if (parseISODate(nominal).getDay() !== weekday) continue;
+    if (nominal < anchor) continue;
+    if (onWorkingDay(nominal) === iso) return true;
+  }
+  return false;
+}
+export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "biweekly" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "monthly" | "quarterly" | "annual" | undefined, iso: string): boolean {
   if (!date || !iso) return false;
   if (!repeat || repeat === "once") return date === iso;
-  if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual" && repeat !== "biweekly") return false;
+  const weekday = weekdayNumber(repeat);
+  if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual" && repeat !== "biweekly" && weekday === null) return false;
   if (repeat === "daily") return iso >= date;
   if (repeat === "weekly") return iso >= date && (utcDay(iso) - utcDay(date)) % 7 === 0;
   if (repeat === "biweekly") return fortnightMatch(date, iso);
+  if (weekday !== null) return weekdayMatch(date, weekday, iso);
   if (repeat === "monthly" || repeat === "quarterly" || repeat === "annual") return rolledMatch(date, repeat, iso);
   return false;
 }

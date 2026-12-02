@@ -5,7 +5,7 @@ import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
 import { occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, repeatLabel, seesTeamTask, taskRepeat, type Attachment, type Task } from "@/lib/desk/types";
+import { assigneeLabel, onMyDesk, repeatLabel, seesTeamTask, taskRepeat, type Attachment, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 
@@ -48,7 +48,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const visible = (task: Task) => matchesQuery(task, notesFor(task.id, data.notes), query);
   const byWhen = (a: Task, b: Task) =>
     (a.time || "99:99").localeCompare(b.time || "99:99") || priorityRank(a.priority) - priorityRank(b.priority) || a.title.localeCompare(b.title);
-  const mine = listFor(data.tasks.filter((task) => visible(task) && task.assigneeId === user.id), lens, today, byWhen, true);
+  const mine = listFor(data.tasks.filter((task) => visible(task) && onMyDesk(task, user.id)), lens, today, byWhen, true);
   const team = listFor(
     data.tasks.filter((task) => visible(task) && task.assigneeId.startsWith("group:") && seesTeamTask(task.assigneeId, user.role)),
     lens,
@@ -135,7 +135,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       {board === "mine" ? (
         <TaskPanel title={yourTitle} tasks={mine.tasks} today={today} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "Nothing completed today." : "Nothing on your desk."} onOpen={openTask} onFile={openViewer} />
       ) : (
-        <TaskPanel title={teamTitle} note={teamNote} tasks={teamShown} today={today} who={(id) => assigneeLabel(id, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
+        <TaskPanel title={teamTitle} note={teamNote} tasks={teamShown} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
       )}
     </div>
   );
@@ -156,7 +156,7 @@ function TaskPanel({
   note?: string;
   tasks: Task[];
   today: string;
-  who?: (id: string) => string | undefined;
+  who?: (task: Task) => string | undefined;
   files: (id: string) => Attachment[];
   empty: string;
   onOpen: (id: string) => void;
@@ -176,7 +176,7 @@ function TaskPanel({
       ) : (
         <ul className="grid gap-2">
           {tasks.map((task, index) => (
-            <TaskRow key={task.id} task={task} index={index} today={today} who={who?.(task.assigneeId)} files={files(task.id)} done={task.status === "done"} onOpen={() => onOpen(task.id)} onFile={onFile} />
+            <TaskRow key={task.id} task={task} index={index} today={today} who={who?.(task)} files={files(task.id)} done={task.status === "done"} onOpen={() => onOpen(task.id)} onFile={onFile} />
           ))}
         </ul>
       )}

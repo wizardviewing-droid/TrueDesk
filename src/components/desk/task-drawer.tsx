@@ -3,7 +3,7 @@ import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { parseISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, repeatLabel, roleLabel, taskRepeat, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, teamMembers, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
 
 export function TaskDrawer() {
   const data = useDesk((s) => s.data);
@@ -100,13 +100,9 @@ export function TaskDrawer() {
             <label>
               <span className="label">Repeats</span>
               <select className="input" value={taskRepeat(task)} onChange={(event) => updateTask(task.id, { repeat: event.target.value as Repeat })}>
-                <option value="once">{repeatLabel("once")}</option>
-                <option value="daily">{repeatLabel("daily")}</option>
-                <option value="weekly">{repeatLabel("weekly")}</option>
-                <option value="biweekly">{repeatLabel("biweekly")}</option>
-                <option value="monthly">{repeatLabel("monthly")}</option>
-                <option value="quarterly">{repeatLabel("quarterly")}</option>
-                <option value="annual">{repeatLabel("annual")}</option>
+                {REPEAT_CHOICES.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
               </select>
             </label>
             <label>
@@ -143,6 +139,18 @@ export function TaskDrawer() {
               </span>
             ) : null}
           </label>
+          {!moving && teamMembers(data.users, task.assigneeId).length ? (
+            <label>
+              <span className="label">Who will do it</span>
+              <select className="input" value={task.doerId || ""} onChange={(event) => updateTask(task.id, { doerId: event.target.value })}>
+                <option value="">Not named yet</option>
+                {teamMembers(data.users, task.assigneeId).map((person) => (
+                  <option key={person.id} value={person.id}>{person.name}</option>
+                ))}
+              </select>
+              <span className="mt-2 block text-sm text-muted">Their name shows on Team tasks, and the task is also on their own list. Completing it clears both.</span>
+            </label>
+          ) : null}
           {task.returnNote ? <p className="rounded-md bg-paper px-3 py-2 text-sm text-navy">Returned: {task.returnNote}</p> : null}
           <section>
             <h3 className="label">Notes</h3>

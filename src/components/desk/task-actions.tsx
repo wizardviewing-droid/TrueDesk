@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, teamMembers } from "@/lib/desk/types";
 
 export function TaskActions({ taskId }: { taskId: string }) {
   const data = useDesk((s) => s.data);
@@ -9,6 +9,7 @@ export function TaskActions({ taskId }: { taskId: string }) {
   const removeTask = useDesk((s) => s.removeTask);
   const moveTask = useDesk((s) => s.moveTask);
   const assignTask = useDesk((s) => s.assignTask);
+  const updateTask = useDesk((s) => s.updateTask);
   const dateRef = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -18,7 +19,7 @@ export function TaskActions({ taskId }: { taskId: string }) {
     if (task) setChoice(task.assigneeId);
   }, [task?.assigneeId]);
   if (!data || !user || !task) return null;
-  const canDelete = user.role === "manager" || task.ownerId === user.id || task.assigneeId === user.id;
+  const canDelete = user.role === "manager" || task.ownerId === user.id || task.assigneeId === user.id || task.doerId === user.id;
   const moving = choice !== task.assigneeId;
   const group = ASSIGN_GROUPS.find((item) => item.id === choice);
   const nextName = group?.label ?? data.users.find((person) => person.id === choice)?.name ?? "them";
@@ -39,6 +40,14 @@ export function TaskActions({ taskId }: { taskId: string }) {
       <button type="button" className="btn btn-navy h-9 min-h-9 rounded-lg px-3 text-sm" onClick={() => toggleDone(task.id)}>
         {task.status === "done" ? "Reopen" : "Done"}
       </button>
+      {task.assigneeId.startsWith("group:") ? (
+        <select className="input h-9 min-h-9 w-auto rounded-lg py-0 text-sm" value={task.doerId || ""} onChange={(event) => updateTask(task.id, { doerId: event.target.value })}>
+          <option value="">Who will do it</option>
+          {teamMembers(data.users, task.assigneeId).map((person) => (
+            <option key={person.id} value={person.id}>{person.name}</option>
+          ))}
+        </select>
+      ) : null}
       <button
         type="button"
         className="btn btn-ghost h-9 min-h-9 rounded-lg bg-card px-3 text-sm"

@@ -50,7 +50,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat } from "@/lib/desk/types";
+import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, teamMembers, weekdayNumber } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -208,7 +208,7 @@ async function pullInbox() {
   const removed = new Set(next.removedTasks ?? []);
   for (const task of incoming.tasks) {
     if (removed.has(task.id)) continue;
-    if (task.assigneeId !== user.id && !seesTeamTask(task.assigneeId, user.role)) continue;
+    if (task.assigneeId !== user.id && task.doerId !== user.id && !seesTeamTask(task.assigneeId, user.role)) continue;
     const mine = next.tasks.find((item) => item.id === task.id);
     if (!takeNewer(mine, task)) continue;
     if (mine) Object.assign(mine, task);
@@ -469,12 +469,13 @@ export const useDesk = create<State>((set, get) => {
       const now = new Date().toISOString();
       const shared = partial.assigneeId && isAssignGroup(partial.assigneeId) ? partial.assigneeId : "";
       if (shared) {
+        const members = teamMembers(get().data?.users ?? [], shared);
         const group = groupRole(shared);
-        const people = group ? get().data?.users.filter((person) => person.role === group) ?? [] : get().data?.users ?? [];
-        if (group && !people.length) {
+        if (group && !members.length) {
           get().showToast("Nobody is on that team yet.");
           return null;
         }
+        const doerId = members.some((person) => person.id === partial.doerId) ? partial.doerId ?? "" : "";
         const id = crypto.randomUUID();
         const task: Task = {
           id,
@@ -488,6 +489,7 @@ export const useDesk = create<State>((set, get) => {
           time: partial.time ?? "",
           ownerId: user.id,
           assigneeId: shared,
+          doerId,
           assignerId: user.id,
           managerAssigned: user.role === "manager",
           returnNote: "",
@@ -500,7 +502,19 @@ export const useDesk = create<State>((set, get) => {
         edit((data) => {
           data.tasks.unshift(task);
           const label = shared === "group:all" ? "everyone" : `the ${roleLabel(group!).toLowerCase()}`;
-          log(data, user.id, `${user.name} added “${task.title}” for ${label}.`, id);
+          const named = doerId ? data.users.find((person) => person.id === doerId) : undefined;
+          if (named) {
+            data.notices.unshift({
+              id: crypto.randomUUID(),
+              userId: named.id,
+              taskId: id,
+              message: `${user.name} named you on “${task.title}”.`,
+              at: now,
+              read: false,
+              kind: "desk",
+            });
+          }
+          log(data, user.id, named ? `${user.name} added “${task.title}” for ${label}. ${named.name} will do it.` : `${user.name} added “${task.title}” for ${label}.`, id);
         });
         if (open) set({ editorId: id });
         lastCreated = [id];
@@ -522,6 +536,7 @@ export const useDesk = create<State>((set, get) => {
         time: partial.time ?? "",
         ownerId: user.id,
         assigneeId,
+        doerId: "",
         assignerId: user.id,
         managerAssigned: false,
         returnNote: "",
@@ -553,11 +568,27 @@ export const useDesk = create<State>((set, get) => {
       return id;
     },
     updateTask: (id, patch) => {
+      const user = get().user;
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
+        const previous = task.doerId ?? "";
         Object.assign(task, patch, { updatedAt: new Date().toISOString() });
+        const named = task.doerId && task.doerId !== previous ? data.users.find((person) => person.id === task.doerId) : undefined;
+        if (named && user && isAssignGroup(task.assigneeId)) {
+          data.notices.unshift({
+            id: crypto.randomUUID(),
+            userId: named.id,
+            taskId: id,
+            message: `${user.name} named you on “${task.title}”.`,
+            at: new Date().toISOString(),
+            read: false,
+            kind: "desk",
+          });
+          log(data, user.id, `${user.name} named ${named.name} on “${task.title}”.`, id);
+        }
       });
+      if (patch.doerId !== undefined) fanOut(id);
     },
     assignTask: (id, assigneeId) => {
       const user = get().user;
@@ -574,6 +605,7 @@ export const useDesk = create<State>((set, get) => {
           const task = taskById(data, id);
           if (!task) return;
           task.assigneeId = assigneeId;
+          task.doerId = "";
           task.assignerId = user.id;
           task.status = "accepted";
           task.managerAssigned = user.role === "manager";
@@ -592,6 +624,7 @@ export const useDesk = create<State>((set, get) => {
         const assignee = data.users.find((item) => item.id === assigneeId);
         if (!task || !assignee) return;
         task.assigneeId = assigneeId;
+        task.doerId = "";
         task.assignerId = user.id;
         task.updatedAt = new Date().toISOString();
         task.completedAt = "";
@@ -640,7 +673,7 @@ export const useDesk = create<State>((set, get) => {
         if (task.status !== "done" && repeat !== "once") {
           const from = task.date || todayISO();
           const next = nextRepeatDate(from, repeat);
-          const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" ? onWorkingDay(next) : next;
+          const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || weekdayNumber(repeat) !== null ? onWorkingDay(next) : next;
           data.tasks.unshift({
             ...task,
             id: crypto.randomUUID(),
@@ -666,6 +699,7 @@ export const useDesk = create<State>((set, get) => {
         log(data, user.id, `${user.name} marked “${task.title}” ${done ? "done" : "open"}.`, id);
       });
       if (toast) get().showToast(toast);
+      fanOut(id);
     },
     acceptTask: (id) => {
       const user = get().user;

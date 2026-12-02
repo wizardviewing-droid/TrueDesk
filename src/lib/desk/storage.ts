@@ -428,7 +428,7 @@ export async function publishViews(data: DeskData): Promise<void> {
     /* The vault is already saved. The tools file is written on the next save. */
   }
   for (const user of data.users) {
-    const tasks = data.tasks.filter((task) => task.assigneeId === user.id || task.ownerId === user.id);
+    const tasks = data.tasks.filter((task) => task.assigneeId === user.id || task.ownerId === user.id || task.doerId === user.id);
     const ids = new Set(tasks.map((task) => task.id));
     const body = {
       savedAt,
@@ -455,6 +455,8 @@ export async function publishTask(data: DeskData, taskId: string): Promise<strin
   try {
     if (task.assigneeId.startsWith("group:")) {
       await deskDisk().writeTeamTask(task.id, body);
+      const named = task.doerId ? data.users.find((item) => item.id === task.doerId) : undefined;
+      if (named) await deskDisk().writeInbox(named.username, task.id, body);
       return null;
     }
     const person = data.users.find((item) => item.id === task.assigneeId);
@@ -483,7 +485,7 @@ export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: 
     try {
       const value = JSON.parse(json) as { task?: Task; notes?: Note[]; notice?: Notice | null };
       if (!value.task?.id || !value.task.assigneeId) continue;
-      if (value.task.assigneeId !== user.id && !seesTeamTask(value.task.assigneeId, user.role)) continue;
+      if (value.task.assigneeId !== user.id && value.task.doerId !== user.id && !seesTeamTask(value.task.assigneeId, user.role)) continue;
       tasks.push(value.task);
       if (value.notes) notes.push(...value.notes.filter((note) => note.taskId === value.task?.id));
       if (value.notice && value.notice.userId === user.id) notices.push(value.notice);

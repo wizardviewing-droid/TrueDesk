@@ -29,7 +29,7 @@ function due(task: Task, now: Date): boolean {
 }
 
 function ring() {
-  if (!audio) return;
+  if (!audio || audio.state !== "running") return;
   const now = audio.currentTime;
   [0, 0.2, 0.4].forEach((offset, index) => {
     const tone = audio!.createOscillator();
@@ -37,7 +37,7 @@ function ring() {
     tone.type = "sine";
     tone.frequency.value = index === 1 ? 880 : 660;
     gain.gain.setValueAtTime(0.0001, now + offset);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + offset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
     tone.connect(gain);
     gain.connect(audio!.destination);
@@ -46,14 +46,21 @@ function ring() {
   });
 }
 
-function startAlarm() {
-  stopAlarm();
+export function playAlert(times = 1) {
+  if (window.trueDesk?.playSound) {
+    void window.trueDesk.playSound(times);
+    return;
+  }
   const Context = window.AudioContext;
   if (!Context) return;
-  audio = new Context();
-  void audio.resume();
-  ring();
-  pulse = window.setInterval(ring, 1700);
+  if (!audio || audio.state === "closed") audio = new Context();
+  void audio.resume().then(() => ring());
+}
+
+function startAlarm() {
+  stopAlarm();
+  playAlert(1);
+  pulse = window.setInterval(() => playAlert(1), 2200);
   void window.trueDesk?.focusWindow?.();
 }
 
@@ -77,7 +84,7 @@ export function Reminders() {
       const now = new Date();
       const today = todayISO(now);
       const next = data.tasks.find((item) => {
-        if (item.assigneeId !== user.id && !seesTeamTask(item.assigneeId, user.role)) return false;
+        if (item.assigneeId !== user.id && item.doerId !== user.id && !seesTeamTask(item.assigneeId, user.role)) return false;
         const key = `${item.id}|${today}|${item.time}|${remindMinutes(item.remind)}`;
         return due(item, now) && !seen.has(key);
       });

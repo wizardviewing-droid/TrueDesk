@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { todayISO } from "@/lib/desk/dates";
 import { useDesk, takeCreatedIds } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, groupRole, repeatLabel, roleLabel, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, type Priority, type Remind, type Repeat } from "@/lib/desk/types";
 
 export function NewTaskDialog() {
   const data = useDesk((s) => s.data);
@@ -17,6 +17,7 @@ export function NewTaskDialog() {
   const [priority, setPriority] = useState<Priority>("normal");
   const [repeat, setRepeat] = useState<Repeat>("once");
   const [assigneeId, setAssigneeId] = useState(user?.id ?? "");
+  const [doerId, setDoerId] = useState("");
   const [note, setNote] = useState("");
 
   if (!data || !user) return null;
@@ -35,6 +36,7 @@ export function NewTaskDialog() {
         priority,
         repeat,
         assigneeId: assigneeId || user!.id,
+        doerId,
       },
       false,
     );
@@ -94,19 +96,15 @@ export function NewTaskDialog() {
           <label>
             <span className="label">Repeats</span>
             <select className="input" value={repeat} onChange={(event) => setRepeat(event.target.value as Repeat)}>
-              <option value="once">{repeatLabel("once")}</option>
-              <option value="daily">{repeatLabel("daily")}</option>
-              <option value="weekly">{repeatLabel("weekly")}</option>
-              <option value="biweekly">{repeatLabel("biweekly")}</option>
-              <option value="monthly">{repeatLabel("monthly")}</option>
-              <option value="quarterly">{repeatLabel("quarterly")}</option>
-              <option value="annual">{repeatLabel("annual")}</option>
+              {REPEAT_CHOICES.map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+              ))}
             </select>
           </label>
         </div>
         <label>
           <span className="label">Assign to</span>
-          <select className="input" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
+          <select className="input" value={assigneeId} onChange={(event) => { setAssigneeId(event.target.value); setDoerId(""); }}>
             {ASSIGN_GROUPS.map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
@@ -126,6 +124,18 @@ export function NewTaskDialog() {
                   : `${assignee?.name ?? "They"} will be asked to accept it.`}
           </span>
         </label>
+        {teamMembers(data.users, assigneeId).length ? (
+          <label>
+            <span className="label">Who will do it</span>
+            <select className="input" value={doerId} onChange={(event) => setDoerId(event.target.value)}>
+              <option value="">Not named yet</option>
+              {teamMembers(data.users, assigneeId).map((person) => (
+                <option key={person.id} value={person.id}>{person.name}</option>
+              ))}
+            </select>
+            <span className="mt-2 block text-sm text-muted">It stays on Team tasks, and it also goes on their own list. Their name shows on the team task.</span>
+          </label>
+        ) : null}
         <label>
           <span className="label">Note</span>
           <textarea className="input min-h-20 py-2" value={note} onChange={(event) => setNote(event.target.value)} />

@@ -6,6 +6,8 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+
 const APPLICATION = "Y:\\accounts\\Tools\\Task application";
 const LOCAL_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "TrueDesk");
 app.setPath("userData", path.join(LOCAL_DIR, "runtime"));
@@ -198,6 +200,60 @@ ipcMain.handle("pick-file", async () => {
   });
   if (result.canceled || !result.filePaths[0]) return null;
   return result.filePaths[0];
+});
+
+function chimeWav() {
+  const sampleRate = 22050;
+  const seconds = 0.7;
+  const samples = Math.floor(sampleRate * seconds);
+  const pcm = Buffer.alloc(samples * 2);
+  const notes = [
+    { freq: 880, start: 0, dur: 0.18 },
+    { freq: 660, start: 0.2, dur: 0.18 },
+    { freq: 880, start: 0.4, dur: 0.24 },
+  ];
+  for (let index = 0; index < samples; index += 1) {
+    const time = index / sampleRate;
+    let sample = 0;
+    for (const note of notes) {
+      const local = time - note.start;
+      if (local < 0 || local > note.dur) continue;
+      const envelope = Math.sin(Math.PI * (local / note.dur));
+      sample += Math.sin(2 * Math.PI * note.freq * local) * envelope * 0.5;
+    }
+    pcm.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), index * 2);
+  }
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+let chimeFile = "";
+ipcMain.handle("play-sound", async (_event, times) => {
+  const count = Math.max(1, Math.min(3, Number(times) || 1));
+  if (!chimeFile) {
+    fs.mkdirSync(LOCAL_DIR, { recursive: true });
+    chimeFile = path.join(LOCAL_DIR, "notify.wav");
+    fs.writeFileSync(chimeFile, chimeWav());
+  }
+  const quoted = chimeFile.replace(/'/g, "''");
+  spawn(
+    "powershell",
+    ["-NoProfile", "-WindowStyle", "Hidden", "-Command", `for ($i = 0; $i -lt ${count}; $i++) { (New-Object System.Media.SoundPlayer '${quoted}').PlaySync() }`],
+    { windowsHide: true, stdio: "ignore" },
+  );
 });
 
 ipcMain.handle("focus-window", () => {

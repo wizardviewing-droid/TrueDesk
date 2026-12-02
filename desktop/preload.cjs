@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("trueDesk", {
   lettersRename: (payload) => ipcRenderer.invoke("letters-rename", payload),
   lettersDelete: (payload) => ipcRenderer.invoke("letters-delete", payload),
   focusWindow: () => ipcRenderer.invoke("focus-window"),
+  playSound: (times) => ipcRenderer.invoke("play-sound", times),
   clearAttention: () => ipcRenderer.invoke("clear-attention"),
   openOutlook: (payload) => ipcRenderer.invoke("open-outlook", payload),
   openFile: (username, name, base64) => ipcRenderer.invoke("open-file", username, name, base64),

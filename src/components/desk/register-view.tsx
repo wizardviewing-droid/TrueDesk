@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate } from "@/lib/desk/dates";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, repeatLabel, seesTeamTask, statusLabel, taskRepeat, type Priority, type Repeat, type SheetName, type Task, type TaskStatus } from "@/lib/desk/types";
+import { assigneeLabel, REPEAT_CHOICES, repeatLabel, seesTeamTask, statusLabel, taskRepeat, type Priority, type Repeat, type SheetName, type Task, type TaskStatus } from "@/lib/desk/types";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -39,7 +39,7 @@ export function RegisterView() {
   if (!data || !user) return null;
   const tasks = data.tasks
     .filter((task) => {
-      if (scope === "mine" && task.assigneeId !== user.id && task.assignerId !== user.id) return false;
+      if (scope === "mine" && task.assigneeId !== user.id && task.assignerId !== user.id && task.doerId !== user.id) return false;
       if (scope === "team" && (!task.assigneeId.startsWith("group:") || !seesTeamTask(task.assigneeId, user.role))) return false;
       const notes = data.notes.filter((note) => note.taskId === task.id).map((note) => note.body).join(" ");
       return matchesQuery(task, notes, query);
@@ -312,13 +312,9 @@ function Editor({
   if (column === "repeat") {
     return (
       <select className={className} value={value} autoFocus onChange={(event) => onCommit(event.target.value)}>
-        <option value="once">One-off</option>
-        <option value="daily">Daily</option>
-        <option value="weekly">Weekly</option>
-        <option value="biweekly">Biweekly</option>
-        <option value="monthly">Monthly</option>
-        <option value="quarterly">Quarterly</option>
-        <option value="annual">Annual</option>
+        {REPEAT_CHOICES.map((item) => (
+          <option key={item.id} value={item.id}>{item.label}</option>
+        ))}
       </select>
     );
   }

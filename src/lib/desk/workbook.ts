@@ -30,6 +30,7 @@ const TASK_HEADERS = [
   "time",
   "ownerId",
   "assigneeId",
+  "doerId",
   "assignerId",
   "managerAssigned",
   "returnNote",
@@ -66,7 +67,7 @@ function addSheet(wb: XLSX.WorkBook, name: string, rows: Record<string, unknown>
 const PRIORITIES = new Set<Priority>(["high", "normal", "low"]);
 const STATUSES = new Set<TaskStatus>(["pending", "accepted", "done"]);
 const KINDS = new Set<ToolKind>(["limitation", "time", "bundle", "disbursement", "cleaner", "ax", "infotrack", "kindertons", "custom"]);
-const REPEATS = new Set<Repeat>(["once", "daily", "weekly", "biweekly", "monthly", "quarterly", "annual"]);
+const REPEATS = new Set<Repeat>(["once", "daily", "weekly", "biweekly", "monday", "tuesday", "wednesday", "thursday", "friday", "monthly", "quarterly", "annual"]);
 const MODES = new Set<CustomMode>(["sum-by", "add-days", "dedupe"]);
 
 export function buildWorkbook(data: DeskData): Uint8Array {
@@ -186,6 +187,7 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
         time: text(row.time),
         ownerId: text(row.ownerId),
         assigneeId: text(row.assigneeId),
+        doerId: text(row.doerId),
         assignerId: text(row.assignerId),
         managerAssigned: text(row.managerAssigned) === "yes",
         returnNote: text(row.returnNote),
