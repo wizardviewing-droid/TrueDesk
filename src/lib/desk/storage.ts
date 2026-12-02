@@ -110,6 +110,18 @@ export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
   return changed;
 }
 
+export async function readSharedTools(): Promise<DeskData | null> {
+  try {
+    const json = await deskDisk().readTools();
+    if (!json) return null;
+    const parsed = JSON.parse(json) as { tools?: DeskData["tools"] };
+    if (!Array.isArray(parsed.tools)) return null;
+    return { tools: parsed.tools } as DeskData;
+  } catch {
+    return null;
+  }
+}
+
 export async function readSharedDesk(): Promise<DeskData | null> {
   if (!session) return null;
   try {
@@ -126,10 +138,11 @@ export function applySharedPaths(local: DeskData, shared: DeskData): boolean {
   for (const tool of local.tools) {
     const remote = shared.tools.find((item) => item.id === tool.id);
     if (!remote) continue;
+    if (!remote.lookups?.length) continue;
     const left = JSON.stringify(tool.lookups ?? []);
-    const right = JSON.stringify(remote.lookups ?? []);
+    const right = JSON.stringify(remote.lookups);
     if (left === right) continue;
-    tool.lookups = remote.lookups?.length ? remote.lookups.map((item) => ({ ...item })) : undefined;
+    tool.lookups = remote.lookups.map((item) => ({ ...item }));
     changed = true;
   }
   return changed;
@@ -492,6 +505,8 @@ export async function persist(
       applySharedPaths(data, shared);
       adoptIncoming(data, shared);
     }
+    const tools = await readSharedTools();
+    if (tools) applySharedPaths(data, tools);
   } else {
     const shared = await readSharedDesk();
     if (shared) adoptIncoming(data, shared);
@@ -506,6 +521,7 @@ export async function persist(
     lastSnapshot = snapshot;
     pathsDirty = false;
     rememberTasks(data);
+    await publishViews(data);
     const savedAt = new Date().toISOString();
     return { ok: true, savedAt, message: written.message, inSync: written.inSync };
   } catch {

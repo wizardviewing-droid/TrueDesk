@@ -19,6 +19,7 @@ import {
   readFile,
   readIncoming,
   readSharedDesk,
+  readSharedTools,
   registerAccount,
   resetPilot,
   restoreWrap,
@@ -175,13 +176,15 @@ async function pullPaths() {
   const state = api();
   if (!state.data || !state.user || state.phase === "saving" || pathsAwaitingSave()) return;
   const shared = await readSharedDesk();
-  if (!shared) return;
+  const tools = await readSharedTools();
+  if (!shared && !tools) return;
   const latest = api().data;
   if (!latest || api().phase !== "saved") return;
   const next = structuredClone(latest);
-  const paths = applySharedPaths(next, shared);
-  const work = adoptIncoming(next, shared);
-  if (!paths && !work) return;
+  const paths = shared ? applySharedPaths(next, shared) : false;
+  const work = shared ? adoptIncoming(next, shared) : false;
+  const fromFile = tools ? applySharedPaths(next, tools) : false;
+  if (!paths && !work && !fromFile) return;
   if (api().phase !== "saved") return;
   rememberTasks(next);
   useDesk.setState({ data: next });
@@ -355,6 +358,10 @@ export const useDesk = create<State>((set, get) => {
         const restored = await bootVault();
         const links = await folderLinks();
         const data = restored ? withStandardTools(restored.data) : null;
+        if (data) {
+          const tools = await readSharedTools();
+          if (tools) applySharedPaths(data, tools);
+        }
         set({
           booted: true,
           user: restored?.user ?? null,
@@ -402,6 +409,8 @@ export const useDesk = create<State>((set, get) => {
       const result = await unlock(username, password);
       if ("error" in result) return result.error;
       const data = withStandardTools(result.data);
+      const tools = await readSharedTools();
+      if (tools) applySharedPaths(data, tools);
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
@@ -414,6 +423,8 @@ export const useDesk = create<State>((set, get) => {
       const result = await registerAccount(input);
       if ("error" in result) return result.error;
       const data = withStandardTools(result.data);
+      const tools = await readSharedTools();
+      if (tools) applySharedPaths(data, tools);
       set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
@@ -948,6 +959,8 @@ export const useDesk = create<State>((set, get) => {
         else lookups.push({ id: sourceId, path: next });
         tool.lookups = lookups;
       });
+      const data = get().data;
+      if (data) void publishViews(data);
     },
     link: async (slot) => {
       const error = await linkFolder(slot);

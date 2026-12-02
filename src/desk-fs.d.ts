@@ -47,6 +47,7 @@ declare global {
       claimAttachment: (username: string, id: string) => Promise<void>;
       deleteAttachment: (id: string) => Promise<void>;
       writeTools: (json: string) => Promise<{ application: boolean; backup: boolean }>;
+      readTools: () => Promise<string | null>;
       writeUserTasks: (username: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
       writeInbox: (username: string, taskId: string, json: string) => Promise<{ application: boolean; backup: boolean }>;
       readInbox: (username: string) => Promise<string[]>;

@@ -526,6 +526,15 @@ ipcMain.handle("delete-attachment", async (_event, id) => {
   await Promise.all(hits.map((hit) => fs.promises.rm(hit.file, { force: true })));
 });
 
+ipcMain.handle("read-tools", async () => {
+  const texts = [];
+  for (const slot of ["application", "backup"]) {
+    const buf = await readOptional(path.join(ROOTS[slot], "tools", "tools.json"));
+    if (buf) texts.push(buf.toString("utf8"));
+  }
+  return newerText(texts);
+});
+
 ipcMain.handle("write-tools", async (_event, json) => {
   if (typeof json !== "string" || !json || json.length > 8_000_000) throw new Error("The tools could not be saved.");
   return writeBoth(["tools", "tools.json"], json);

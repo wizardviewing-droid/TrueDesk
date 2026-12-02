@@ -15,6 +15,7 @@ export type DeskDisk = {
   claimAttachment: (username: string, id: string) => Promise<void>;
   deleteAttachment: (id: string) => Promise<void>;
   writeTools: (json: string) => Promise<DiskStatus>;
+  readTools: () => Promise<string | null>;
   writeUserTasks: (username: string, json: string) => Promise<DiskStatus>;
   writeInbox: (username: string, taskId: string, json: string) => Promise<DiskStatus>;
   readInbox: (username: string) => Promise<string[]>;
@@ -82,6 +83,7 @@ function previewDisk(): DeskDisk {
       preview.tools = json;
       return both;
     },
+    readTools: async () => preview.tools,
     writeUserTasks: async (username, json) => {
       preview.userTasks.set(username, json);
       return both;
@@ -128,6 +130,7 @@ function sharedDisk(api: SharedApi): DeskDisk {
     claimAttachment: (username, id) => api.claimAttachment(username, id),
     deleteAttachment: (id) => api.deleteAttachment(id),
     writeTools: (json) => api.writeTools(json),
+    readTools: () => api.readTools(),
     writeUserTasks: (username, json) => api.writeUserTasks(username, json),
     writeInbox: (username, taskId, json) => api.writeInbox(username, taskId, json),
     readInbox: (username) => api.readInbox(username),

@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("trueDesk", {
   claimAttachment: (username, id) => ipcRenderer.invoke("claim-attachment", username, id),
   deleteAttachment: (id) => ipcRenderer.invoke("delete-attachment", id),
   writeTools: (json) => ipcRenderer.invoke("write-tools", json),
+  readTools: () => ipcRenderer.invoke("read-tools"),
   writeUserTasks: (username, json) => ipcRenderer.invoke("write-user-tasks", username, json),
   writeInbox: (username, taskId, json) => ipcRenderer.invoke("write-inbox", username, taskId, json),
   readInbox: (username) => ipcRenderer.invoke("read-inbox", username),
