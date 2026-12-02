@@ -104,6 +104,7 @@ export function TaskDrawer() {
                 <option value="daily">{repeatLabel("daily")}</option>
                 <option value="weekly">{repeatLabel("weekly")}</option>
                 <option value="monthly">{repeatLabel("monthly")}</option>
+                <option value="quarterly">{repeatLabel("quarterly")}</option>
                 <option value="annual">{repeatLabel("annual")}</option>
               </select>
             </label>

@@ -1,6 +1,6 @@
 export type Role = "manager" | "office" | "client" | "user";
 export type Priority = "high" | "normal" | "low";
-export type Repeat = "once" | "daily" | "weekly" | "monthly" | "annual";
+export type Repeat = "once" | "daily" | "weekly" | "monthly" | "quarterly" | "annual";
 export type TaskStatus = "pending" | "accepted" | "done";
 export type Remind = 0 | 5 | 10 | 15 | 30 | "ontime";
 export type ToolKind =
@@ -190,7 +190,7 @@ export function remindMinutes(value: unknown): Remind {
 }
 
 export function taskRepeat(task: { repeat?: Repeat }): Repeat {
-  if (task.repeat === "daily" || task.repeat === "weekly" || task.repeat === "monthly" || task.repeat === "annual") return task.repeat;
+  if (task.repeat === "daily" || task.repeat === "weekly" || task.repeat === "monthly" || task.repeat === "quarterly" || task.repeat === "annual") return task.repeat;
   return "once";
 }
 
@@ -198,6 +198,7 @@ export function repeatLabel(repeat: Repeat | undefined): string {
   if (repeat === "daily") return "Daily";
   if (repeat === "weekly") return "Weekly";
   if (repeat === "monthly") return "Monthly";
+  if (repeat === "quarterly") return "Quarterly";
   if (repeat === "annual") return "Annual";
   return "One-off";
 }

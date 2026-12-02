@@ -588,7 +588,6 @@ ipcMain.handle("read-release", async () => {
 
 const LOCAL_EXE = path.join(LOCAL_DIR, "TrueDesk.exe");
 const SHARED_EXE = path.join(APPLICATION, "TrueDesk.exe");
-const SHARED_VERSION = path.join(APPLICATION, "version.txt");
 const INSTALLED_STAMP = path.join(LOCAL_DIR, "installed.json");
 
 function iconFile() {
@@ -638,17 +637,27 @@ function writeStamp(stat, version) {
   fs.writeFileSync(INSTALLED_STAMP, JSON.stringify({ size: stat.size, mtimeMs: stat.mtimeMs, version: version || app.getVersion() }));
 }
 
+function exeVersion(file) {
+  return new Promise((resolve) => {
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-Command", "(Get-Item -LiteralPath $env:TD_EXE).VersionInfo.ProductVersion"],
+      { env: { ...process.env, TD_EXE: file }, windowsHide: true },
+    );
+    let out = "";
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+    });
+    child.on("error", () => resolve(""));
+    child.on("exit", () => resolve(String(out).trim().split(/\s+/)[0] || ""));
+  });
+}
+
 function sharedPackage() {
   if (!fs.existsSync(SHARED_EXE)) return null;
   const stat = fs.statSync(SHARED_EXE);
   if (!stat.isFile() || stat.size < 1_000_000) return null;
-  let version = "";
-  try {
-    version = fs.readFileSync(SHARED_VERSION, "utf8").trim().split(/\s+/)[0] || "";
-  } catch {
-    version = "";
-  }
-  return { stat, version };
+  return { stat };
 }
 
 function launchExe(exe) {
@@ -725,6 +734,8 @@ async function syncSharedApp() {
     const shared = sharedPackage();
     const stamp = readStamp();
     const mine = app.getVersion();
+    const unchanged = Boolean(shared && stamp && stamp.size === shared.stat.size && Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) <= 1);
+    const sharedVersion = shared ? (unchanged && stamp.version ? stamp.version : await exeVersion(SHARED_EXE)) : "";
     if (!shared) {
       if (!fs.existsSync(LOCAL_EXE) && fs.existsSync(running)) await fs.promises.copyFile(running, LOCAL_EXE);
       const target = fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running;
@@ -736,15 +747,15 @@ async function syncSharedApp() {
       }
       return false;
     }
-    const older = shared.version && versionIsNewer(mine, shared.version);
-    const newer = shared.version && versionIsNewer(shared.version, mine);
+    const older = sharedVersion && versionIsNewer(mine, sharedVersion);
+    const newer = sharedVersion && versionIsNewer(sharedVersion, mine);
     const changed = !stamp || stamp.size !== shared.stat.size || Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) > 1;
     const runningStat = fs.existsSync(running) ? fs.statSync(running) : null;
     const fileIsNewer = !runningStat || shared.stat.mtimeMs > runningStat.mtimeMs + 2000;
     const take = !older && (newer || (changed && fileIsNewer));
     if (!take) {
       if (!fs.existsSync(LOCAL_EXE)) {
-        await installLocalCopy(SHARED_EXE, shared.stat, shared.version || mine);
+        await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
         await pinShortcut(LOCAL_EXE);
         if (!sameFile(running, LOCAL_EXE)) {
           launchExe(LOCAL_EXE);
@@ -758,13 +769,13 @@ async function syncSharedApp() {
     if (sameFile(running, LOCAL_EXE)) {
       const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
       await fs.promises.copyFile(SHARED_EXE, next);
-      writeStamp(shared.stat, shared.version || mine);
+      writeStamp(shared.stat, sharedVersion || mine);
       await pinShortcut(LOCAL_EXE);
       swapAndLaunch(next, LOCAL_EXE);
       app.exit(0);
       return true;
     }
-    await installLocalCopy(SHARED_EXE, shared.stat, shared.version || mine);
+    await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
     await pinShortcut(LOCAL_EXE);
     if (!sameFile(running, LOCAL_EXE)) {
       launchExe(LOCAL_EXE);

@@ -629,7 +629,7 @@ export const useDesk = create<State>((set, get) => {
         if (task.status !== "done" && repeat !== "once") {
           const from = task.date || todayISO();
           const next = nextRepeatDate(from, repeat);
-          const shown = repeat === "monthly" || repeat === "annual" ? onWorkingDay(next) : next;
+          const shown = repeat === "monthly" || repeat === "quarterly" || repeat === "annual" ? onWorkingDay(next) : next;
           data.tasks.unshift({
             ...task,
             id: crypto.randomUUID(),

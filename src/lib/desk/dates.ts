@@ -60,11 +60,12 @@ export function addMonthsISO(iso: string, months: number): string {
   return toISODate(d);
 }
 
-export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "monthly" | "annual", today = todayISO()): string {
+export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "monthly" | "quarterly" | "annual", today = todayISO()): string {
   const step = (iso: string) => {
     if (repeat === "daily") return addDays(iso, 1);
     if (repeat === "weekly") return addDays(iso, 7);
     if (repeat === "monthly") return addMonthsISO(iso, 1);
+    if (repeat === "quarterly") return addMonthsISO(iso, 3);
     return addYearsISO(iso, 1);
   };
   let cursor = fromISO || today;
@@ -106,12 +107,17 @@ function isTimeOff(iso: string): boolean {
   return Boolean(holidayOn(iso));
 }
 
-function rolledMatch(anchor: string, repeat: "monthly" | "annual", iso: string): boolean {
+function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual", iso: string): boolean {
   const start = parseISODate(anchor);
   const day = parseISODate(iso);
+  const startIndex = start.getFullYear() * 12 + start.getMonth();
   for (let offset = 0; offset <= 1; offset += 1) {
     const probe = new Date(day.getFullYear(), day.getMonth() + offset, 1);
     if (repeat === "annual" && probe.getMonth() !== start.getMonth()) continue;
+    if (repeat === "quarterly") {
+      const probeIndex = probe.getFullYear() * 12 + probe.getMonth();
+      if (probeIndex < startIndex || (probeIndex - startIndex) % 3 !== 0) continue;
+    }
     const nominal = nominalDate(anchor, probe.getFullYear(), probe.getMonth());
     if (nominal < anchor) continue;
     if (onWorkingDay(nominal) === iso) return true;
@@ -119,13 +125,13 @@ function rolledMatch(anchor: string, repeat: "monthly" | "annual", iso: string):
   return false;
 }
 
-export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "monthly" | "annual" | undefined, iso: string): boolean {
+export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string): boolean {
   if (!date || !iso) return false;
   if (!repeat || repeat === "once") return date === iso;
-  if (iso < date && repeat !== "monthly" && repeat !== "annual") return false;
+  if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual") return false;
   if (repeat === "daily") return iso >= date;
   if (repeat === "weekly") return iso >= date && (utcDay(iso) - utcDay(date)) % 7 === 0;
-  if (repeat === "monthly" || repeat === "annual") return rolledMatch(date, repeat, iso);
+  if (repeat === "monthly" || repeat === "quarterly" || repeat === "annual") return rolledMatch(date, repeat, iso);
   return false;
 }
 

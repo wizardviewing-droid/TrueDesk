@@ -1,6 +1,6 @@
 {
   "name": "true-desk",
-  "version": "1.0.40",
+  "version": "1.0.41",
   "private": true,
   "main": "main.cjs",
   "description": "True Solicitors accounts desk",
@@ -39,8 +39,7 @@
         "nsis",
         "portable"
       ],
-      "icon": "icon.ico",
-      "signAndEditExecutable": false
+      "icon": "icon.ico"
     },
     "nsis": {
       "oneClick": true,

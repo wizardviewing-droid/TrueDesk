@@ -17,6 +17,7 @@ import { TrueMark } from "@/components/logo";
 import { cx } from "@/lib/cx";
 import { todayISO } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
+import { APP_VERSION } from "@/lib/desk/version";
 import { type View } from "@/lib/desk/types";
 import { AcceptModal, DeskAlert } from "@/components/desk/accept-modal";
 import { FileViewer } from "@/components/desk/file-viewer";
@@ -181,6 +182,7 @@ export function Shell() {
               <LogOut className="size-4" aria-hidden="true" />
               Sign out
             </button>
+            <p className="mt-2 text-xs text-paper/60">Version {APP_VERSION}</p>
           </div>
         </div>
       </aside>
