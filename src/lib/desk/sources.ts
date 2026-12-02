@@ -47,11 +47,6 @@ export const MACRO_NEEDS: Record<"ax" | "infotrack" | "kindertons" | "letters" |
   ],
   transfers: [
     {
-      id: "report",
-      title: "Today's report",
-      detail: "The accounts export. The usual file is Y:\\accounts\\Transfers\\LATEST RAW DATA.xls",
-    },
-    {
       id: "sheets",
       title: "Save folder",
       detail: "Select the folder where each day's transfer sheet is saved. Archive reads the last month from this folder. The usual folder is Y:\\accounts\\Transfers",

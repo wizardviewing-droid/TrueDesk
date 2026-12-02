@@ -39,7 +39,6 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const createTask = useDesk((s) => s.createTask);
   const openTask = useDesk((s) => s.openTask);
   const showToast = useDesk((s) => s.showToast);
-  const reportPath = tool.lookups?.find((item) => item.id === "report")?.path ?? "";
   const sheetFolder = tool.lookups?.find((item) => item.id === "sheets")?.path || TRANSFER_PATHS.sheets;
   const memoryRef = useRef<TransferMemory>(emptyMemory());
   const [rows, setRows] = useState<TransferRow[]>([]);
@@ -152,7 +151,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   async function load(path: string) {
     const target = path.trim();
     if (!target) {
-      setNote("Drop the raw report, or set the usual file in settings.");
+      setNote("Drop the raw report, or choose a file.");
       return;
     }
     setBusy(true);
@@ -364,9 +363,6 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
         />
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void load(reportPath)}>
-          Or load the usual file
-        </button>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void chooseFile()}>
           Choose a file
         </button>
