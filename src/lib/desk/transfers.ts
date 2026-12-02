@@ -38,7 +38,7 @@ export const TRANSFER_BANDS: { id: TransferBand | "all"; title: string; detail: 
   { id: "all", title: "All", detail: "Every matter on today's report" },
   { id: "ready", title: "Ready", detail: "Unpaid bill less unpaid purchase ledger, and the client balance covers it" },
   { id: "short", title: "Short", detail: "Part of the bill is transferable, but the client balance does not cover it" },
-  { id: "matched", title: "Balances match", detail: "The balances match and the unpaid bill can be transferred" },
+  { id: "matched", title: "Balances match", detail: "Office and client balances match, and there is no unpaid bill" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
 ];
 
@@ -108,13 +108,14 @@ export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" 
   const gap = Math.max(0, billed - Math.max(clientBalance, 0));
   const covered = billed > PENNY && clientBalance + PENNY >= billed;
   const balance = Math.abs(office);
-  const unpaidBalance = (Math.abs(disbs) > PENNY && Math.abs(balance - Math.abs(disbs)) <= 0.02) || (Math.abs(pl) > PENNY && Math.abs(balance - Math.abs(pl)) <= 0.02);
-  const matched = covered && !unpaidBalance && Math.abs(balance - clientBalance) <= 0.02 && balance > PENNY && clientBalance > PENNY;
+  const sameBalance = Math.abs(balance - clientBalance) <= 0.02 && balance > PENNY && clientBalance > PENNY;
+  const unpaidExplains = (Math.abs(disbs) > PENNY && Math.abs(balance - Math.abs(disbs)) <= 0.02) || (Math.abs(pl) > PENNY && Math.abs(balance - Math.abs(pl)) <= 0.02);
+  const matched = bills <= PENNY && sameBalance && !unpaidExplains;
   const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
   const can = pence(canTransfer);
   const left = pence(Math.max(0, clientBalance - canTransfer));
   const shortfall = pence(gap);
-  const band: TransferBand | null = matched ? "matched" : covered ? "ready" : billed > PENNY ? "short" : settledOn ? "settled" : null;
+  const band: TransferBand | null = covered ? "ready" : billed > PENNY ? "short" : matched ? "matched" : settledOn ? "settled" : null;
   return { bands: band ? [band] : [], canTransfer: can, leave: left, gap: shortfall };
 }
 
