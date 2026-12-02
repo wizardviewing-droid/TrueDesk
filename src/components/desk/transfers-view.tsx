@@ -37,6 +37,7 @@ const TILE: Record<string, string> = {
 export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const tasks = useDesk((s) => s.data?.tasks ?? []);
   const createTask = useDesk((s) => s.createTask);
+  const addNote = useDesk((s) => s.addNote);
   const openTask = useDesk((s) => s.openTask);
   const showToast = useDesk((s) => s.showToast);
   const sheetFolder = tool.lookups?.find((item) => item.id === "sheets")?.path || TRANSFER_PATHS.sheets;
@@ -44,6 +45,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const [rows, setRows] = useState<TransferRow[]>([]);
   const [band, setBand] = useState<TransferBand | "all" | null>(null);
   const [pending, setPending] = useState<TransferRow | null>(null);
+  const [taskNote, setTaskNote] = useState("");
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archive, setArchive] = useState<{ name: string; path: string }[]>([]);
   const [archived, setArchived] = useState(false);
@@ -237,6 +239,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
           openTask(existing.id);
           return;
         }
+        setTaskNote("");
         setPending(row);
       }}
     />
@@ -306,19 +309,25 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
               <p className="text-lg font-semibold">Add this task?</p>
               <p className="mt-2 text-sm">{pending.matter} · {pending.client}</p>
               <p className="mt-1 text-sm text-muted">{taskTitle(pending)}</p>
+              <label className="mt-3 block">
+                <span className="label">Note (optional)</span>
+                <textarea className="input mt-1 min-h-20 py-2" value={taskNote} onChange={(event) => setTaskNote(event.target.value)} />
+              </label>
               <div className="mt-4 flex gap-2">
                 <button
                   type="button"
                   className="btn btn-navy"
                   onClick={() => {
-                    createTask({ title: taskTitle(pending), matter: pending.matter, client: pending.client }, false);
+                    const id = createTask({ title: taskTitle(pending), matter: pending.matter, client: pending.client }, false);
+                    if (id && taskNote.trim()) addNote(id, taskNote.trim());
                     showToast("Task added.");
+                    setTaskNote("");
                     setPending(null);
                   }}
                 >
                   Add task
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>Cancel</button>
+                <button type="button" className="btn btn-ghost" onClick={() => { setTaskNote(""); setPending(null); }}>Cancel</button>
               </div>
             </div>
           </div>
