@@ -47,7 +47,7 @@ export function buildSeed(): DeskData {
       {
         id: "tool-transfers",
         name: "Client to office transfers",
-        description: "Drop the daily transfer report. Only billed paid disbursements, profit costs and VAT can be transferred.",
+        description: "Drop the daily transfer report. Can transfer is the unpaid bill less the unpaid purchase ledger.",
         kind: "transfers",
         pinned: false,
         lookups: [

@@ -197,7 +197,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
           <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); }}>Close</button>
           <p className="font-semibold text-navy">{loaded}</p>
-          <p className="text-sm text-muted">Only the unpaid bill is transferable: billed paid disbursements, profit costs and VAT.</p>
+          <p className="text-sm text-muted">Can transfer is the unpaid bill less the unpaid purchase ledger. Unpaid disbursements are not included.</p>
           <input className="input ml-auto max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <div className="flex gap-2 overflow-x-auto px-3 py-2">
@@ -280,7 +280,7 @@ function TransferSheet({
   return (
     <div className="transfer-sheet">
       <div className="transfer-head">
-        {["Matter", "Client", "Type", "Unpaid bill", "Unpaid disbs", "PL", "Office", "Client balance", "Can transfer", "Leave on client", "Settled", "Labels", "Comment", "Task"].map((title) => (
+        {["Matter", "Client", "Type", "Unpaid bill", "Unpaid disbs", "Unpaid PL", "Office", "Client balance", "Can transfer", "Leave on client", "Settled", "Labels", "Comment", "Task"].map((title) => (
           <div key={title} className="cell cell-head">{title}</div>
         ))}
       </div>
@@ -359,7 +359,6 @@ function DroppedSheet({
 
 function bandLabel(band: TransferBand): string {
   if (band === "ready") return "Ready";
-  if (band === "unbilled") return "Unbilled";
   if (band === "matched") return "Balances match";
   if (band === "settled") return "Settled";
   if (band === "short") return "Short";
@@ -368,7 +367,6 @@ function bandLabel(band: TransferBand): string {
 
 function rowTone(row: TransferRow): string {
   if (row.bands.includes("ready")) return "is-ready";
-  if (row.bands.includes("unbilled")) return "is-unbilled";
   if (row.bands.includes("short")) return "is-short";
   if (row.bands.includes("matched")) return "is-exact";
   return "";

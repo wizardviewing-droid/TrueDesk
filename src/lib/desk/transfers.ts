@@ -5,7 +5,7 @@ export const TRANSFER_PATHS = {
   sheets: "Y:\\accounts\\Transfers",
 } as const;
 
-export type TransferBand = "ready" | "unbilled" | "matched" | "settled" | "short" | "small";
+export type TransferBand = "ready" | "matched" | "settled" | "short" | "small";
 
 export type TransferRow = {
   matter: string;
@@ -36,12 +36,11 @@ export type TransferMemory = {
 
 export const TRANSFER_BANDS: { id: TransferBand | "all" | "dropped"; title: string; detail: string }[] = [
   { id: "all", title: "All", detail: "Every matter on today's report" },
-  { id: "ready", title: "Ready", detail: "The bill is covered. Nothing is left unbilled" },
-  { id: "unbilled", title: "Bill, work still unbilled", detail: "The bill can be transferred. Profit costs are still outstanding and are not included" },
-  { id: "short", title: "Short", detail: "A bill is there, but the client balance does not cover it" },
+  { id: "ready", title: "Ready", detail: "Unpaid bill less unpaid purchase ledger, and the client balance covers it" },
+  { id: "short", title: "Short", detail: "Part of the bill is transferable, but the client balance does not cover it" },
   { id: "matched", title: "Balances match", detail: "The office balance and the client balance are the same" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
-  { id: "small", title: "Small and conveyancing", detail: "Purchase, sale, remortgage, or a bill under £25" },
+  { id: "small", title: "Small and conveyancing", detail: "Purchase, sale, remortgage, or a transferable amount under £25" },
   { id: "dropped", title: "Dropped off", detail: "On the last report, not on this one" },
 ];
 
@@ -106,26 +105,21 @@ function settledText(value: unknown): string {
 }
 
 export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" | "leave" | "gap" | "comment" | "fresh" | "linked">): Pick<TransferRow, "bands" | "canTransfer" | "leave" | "gap"> {
-  const { bills, disbs, pl, office, clientBalance, settled, matterType } = row;
-  const billed = bills > PENNY;
-  const canTransfer = billed ? Math.min(Math.max(clientBalance, 0), bills) : 0;
-  const gap = billed ? Math.max(0, bills - Math.max(clientBalance, 0)) : 0;
-  const leave = Math.max(0, clientBalance - canTransfer);
-  const covered = billed && clientBalance + PENNY >= bills;
+  const { bills, pl, office, clientBalance, settled, matterType } = row;
+  const billed = Math.max(0, bills - Math.max(pl, 0));
+  const canTransfer = Math.min(Math.max(clientBalance, 0), billed);
+  const gap = Math.max(0, billed - Math.max(clientBalance, 0));
+  const covered = billed > PENNY && clientBalance + PENNY >= billed;
   const matched = Math.abs(Math.abs(office) - clientBalance) <= 0.02 && Math.abs(office) > PENNY && clientBalance > PENNY;
   const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
-  const size = billed ? bills : Math.max(Math.abs(office), clientBalance, Math.max(disbs, 0));
-  const small = CONVEYANCING.test(matterType.trim()) || (size > PENNY && size < 25);
+  const small = CONVEYANCING.test(matterType.trim()) || (billed > PENNY && billed < 25);
   const can = pence(canTransfer);
-  const left = pence(leave);
+  const left = pence(Math.max(0, clientBalance - canTransfer));
   const shortfall = pence(gap);
   const bands: TransferBand[] = [];
   if (small) bands.push("small");
-  else {
-    if (covered && Math.abs(pl) <= PENNY) bands.push("ready");
-    if (covered && pl > PENNY) bands.push("unbilled");
-    if (billed && !covered) bands.push("short");
-  }
+  else if (covered) bands.push("ready");
+  else if (billed > PENNY) bands.push("short");
   if (matched) bands.push("matched");
   if (settledOn) bands.push("settled");
   return { bands, canTransfer: can, leave: left, gap: shortfall };
@@ -192,7 +186,7 @@ export function transferFileName(date = new Date()): string {
 
 export function transferWorkbook(rows: TransferRow[], dropped: { matter: string; client: string; comment: string }[]): Uint8Array {
   const book = XLSX.utils.book_new();
-  const header = ["Matter", "Client", "Type", "Work type", "Unpaid bills", "Unpaid disbs", "Outstanding PL", "Office balance", "Client balance", "Can transfer", "Leave on client", "Shortfall", "Settled", "Labels", "Comment"];
+  const header = ["Matter", "Client", "Type", "Work type", "Unpaid bills", "Unpaid disbs", "Unpaid PL", "Office balance", "Client balance", "Can transfer", "Leave on client", "Shortfall", "Settled", "Labels", "Comment"];
   const body = rows.map((row) => [
     row.matter,
     row.client,
