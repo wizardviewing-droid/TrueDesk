@@ -3,12 +3,13 @@ import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate } from "@/lib/desk/dates";
-import { filesFromPath, listFolder, pickFilePath, saveNamedSheet } from "@/lib/desk/desktop";
+import { deleteSavedSheet, filesFromPath, listFolder, pickFilePath, saveNamedSheet } from "@/lib/desk/desktop";
 import { deskDisk } from "@/lib/desk/disk";
 import { useDesk } from "@/lib/desk/store";
 import { bytesToBase64 } from "@/lib/desk/tools-run";
 import {
   TRANSFER_BANDS,
+  TRANSFER_PATHS,
   emptyMemory,
   money,
   parseMemory,
@@ -38,7 +39,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const openTask = useDesk((s) => s.openTask);
   const showToast = useDesk((s) => s.showToast);
   const reportPath = tool.lookups?.find((item) => item.id === "report")?.path ?? "";
-  const sheetFolder = tool.lookups?.find((item) => item.id === "sheets")?.path ?? "";
+  const sheetFolder = tool.lookups?.find((item) => item.id === "sheets")?.path || TRANSFER_PATHS.sheets;
   const memoryRef = useRef<TransferMemory>(emptyMemory());
   const [rows, setRows] = useState<TransferRow[]>([]);
   const [band, setBand] = useState<TransferBand | "all" | null>(null);
@@ -46,6 +47,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archive, setArchive] = useState<{ name: string; path: string }[]>([]);
   const [archived, setArchived] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ name: string; path: string } | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -123,6 +125,25 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     } catch (error) {
       setNote(error instanceof Error ? error.message : "The archive could not be read.");
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSheet(item: { name: string; path: string }) {
+    setBusy(true);
+    try {
+      await deleteSavedSheet(sheetFolder, item.path);
+      setArchive((current) => current.filter((row) => row.path !== item.path));
+      if (loaded === item.name) {
+        setRows([]);
+        setBand(null);
+        setArchived(false);
+      }
+      setNote(`${item.name} was deleted.`);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "That file could not be deleted.");
+    } finally {
+      setPendingDelete(null);
       setBusy(false);
     }
   }
@@ -229,6 +250,19 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     void readReport(file);
   }
 
+  const sure = pendingDelete ? (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4">
+      <div className="w-full max-w-md rounded-xl bg-card p-5 text-navy shadow-lg">
+        <p className="text-lg font-semibold">Are you sure?</p>
+        <p className="mt-2 text-sm">Delete {pendingDelete.name}? It will be removed from the save folder.</p>
+        <div className="mt-4 flex gap-2">
+          <button type="button" className="btn btn-navy" disabled={busy} onClick={() => void removeSheet(pendingDelete)}>Delete</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setPendingDelete(null)}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (rows.length) {
     return (
       <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card">
@@ -236,7 +270,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
           <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); setPending(null); setArchiveOpen(false); }}>Close</button>
           <p className="font-semibold text-navy">{loaded}</p>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void showArchive()}>Archive</button>
-          <p className="text-sm text-muted">Can transfer is the unpaid bill less the unpaid purchase ledger. Unpaid disbursements are not included.</p>
+          <p className="text-sm text-muted">Sheets save to {sheetFolder}. Change the folder in Settings.</p>
           <input className="input ml-auto max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <div className="flex gap-2 overflow-x-auto px-3 py-2">
@@ -255,9 +289,12 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
         {archiveOpen ? (
           <div className="flex max-h-40 flex-wrap gap-2 overflow-auto border-b border-line px-3 py-2">
             {archive.length ? archive.map((item) => (
-              <button key={item.path} type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
-                {item.name.replace(/\.xlsx$/i, "")}
-              </button>
+              <div key={item.path} className="flex items-center gap-1 rounded-md border border-line bg-card pr-1">
+                <button type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
+                  {item.name.replace(/\.xlsx$/i, "")}
+                </button>
+                <button type="button" className="px-2 text-sm font-semibold text-[#b42318]" onClick={() => setPendingDelete(item)}>Delete</button>
+              </div>
             )) : <p className="text-sm text-muted">No sheets from the last month.</p>}
           </div>
         ) : null}
@@ -286,6 +323,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
             </div>
           </div>
         ) : null}
+        {sure}
       </div>
     );
   }
@@ -313,7 +351,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
           <Upload className="size-6" aria-hidden="true" />
         </span>
         <span className="mt-3 block text-lg font-semibold text-navy">{busy ? "Reading the report…" : "Drop the raw transfer report"}</span>
-        <span className="mt-1 block text-sm text-muted">The accounts spreadsheet, as it comes out. Comments already saved come back onto the same matter.</span>
+        <span className="mt-1 block text-sm text-muted">The accounts spreadsheet, as it comes out. Comments already saved come back onto the same matter. Sheets save to {sheetFolder}. Change the folder in Settings.</span>
         <input
           className="sr-only"
           type="file"
@@ -338,13 +376,17 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
       {archiveOpen ? (
         <div className="flex flex-wrap gap-2">
           {archive.length ? archive.map((item) => (
-            <button key={item.path} type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
-              {item.name.replace(/\.xlsx$/i, "")}
-            </button>
+            <div key={item.path} className="flex items-center gap-1 rounded-md border border-line bg-card pr-1">
+              <button type="button" className="btn btn-ghost" onClick={() => void openArchive(item.path, item.name)}>
+                {item.name.replace(/\.xlsx$/i, "")}
+              </button>
+              <button type="button" className="px-2 text-sm font-semibold text-[#b42318]" onClick={() => setPendingDelete(item)}>Delete</button>
+            </div>
           )) : <p className="text-sm text-muted">No sheets from the last month.</p>}
         </div>
       ) : null}
       {note ? <p className="text-sm text-navy">{note}</p> : null}
+      {sure}
     </div>
   );
 }

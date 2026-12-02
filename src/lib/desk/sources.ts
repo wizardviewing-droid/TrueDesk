@@ -53,8 +53,8 @@ export const MACRO_NEEDS: Record<"ax" | "infotrack" | "kindertons" | "letters" |
     },
     {
       id: "sheets",
-      title: "Saved daily sheets",
-      detail: "Each day's sheet is written here, with the date in the file name. Comments are kept separately and come back on the next upload.",
+      title: "Save folder",
+      detail: "Select the folder where each day's transfer sheet is saved. Archive reads the last month from this folder. The usual folder is Y:\\accounts\\Transfers",
       folder: true,
     },
   ],

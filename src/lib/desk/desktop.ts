@@ -3,11 +3,12 @@ export type DesktopFile = { name: string; base64: string };
 type DesktopApi = {
   readSpreadsheets: (target: string) => Promise<DesktopFile[]>;
   pickFile: () => Promise<string | null>;
-  pickFolder?: () => Promise<string | null>;
+  pickFolder?: (start?: string) => Promise<string | null>;
   lettersList?: (root: string) => Promise<{ name: string; path: string; year: string; month: string }[]>;
   lettersDir?: (folder: string) => Promise<{ name: string; path: string }[]>;
   lettersWrite?: (payload: { root: string; year?: string; month?: string; name?: string; filePath?: string; base64: string }) => Promise<string>;
   lettersRename?: (payload: { root: string; filePath: string }) => Promise<string>;
+  lettersDelete?: (payload: { root: string; filePath: string }) => Promise<string>;
   readTransfers?: () => Promise<string | null>;
   writeTransfers?: (json: string) => Promise<{ application: boolean; backup: boolean }>;
   openOutlook: (payload: {
@@ -28,10 +29,10 @@ export function desktopApi(): DesktopApi | null {
   return window.trueDesk ?? null;
 }
 
-export async function pickFolderPath(): Promise<{ path: string } | "cancel" | "unavailable"> {
+export async function pickFolderPath(start = ""): Promise<{ path: string } | "cancel" | "unavailable"> {
   const api = desktopApi();
   if (!api?.pickFolder) return "unavailable";
-  const picked = await api.pickFolder();
+  const picked = await api.pickFolder(start);
   if (typeof picked !== "string" || !picked.trim()) return "cancel";
   return { path: picked };
 }
@@ -73,6 +74,13 @@ export async function listFolder(folder: string): Promise<{ name: string; path: 
   const api = desktopApi();
   if (!api?.lettersDir) return [];
   return api.lettersDir(folder);
+}
+
+export async function deleteSavedSheet(folder: string, filePath: string): Promise<void> {
+  const api = desktopApi();
+  if (!api?.lettersDelete) throw new Error("A saved sheet can be deleted from the Windows app.");
+  const base = folder.trim().replace(/[\\/]+$/, "");
+  await api.lettersDelete({ root: base, filePath });
 }
 
 export async function saveNamedSheet(folder: string, name: string, base64: string): Promise<string> {

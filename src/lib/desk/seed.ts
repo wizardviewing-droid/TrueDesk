@@ -74,6 +74,21 @@ export function withStandardTools(data: DeskData): DeskData {
   }
   const kept = data.tools.filter((tool) => !SAMPLE_KINDS.has(tool.kind) && !retired.has(tool.id));
   const repaired = kept.map((tool) => {
+    if (tool.id === "tool-transfers" || tool.kind === "transfers") {
+      const lookups = [...(tool.lookups ?? [])];
+      const report = lookups.find((item) => item.id === "report" && item.path.trim());
+      const sheets = lookups.find((item) => item.id === "sheets" && item.path.trim());
+      if (tool.kind === "transfers" && report && sheets) return tool;
+      return {
+        ...tool,
+        kind: "transfers" as const,
+        lookups: [
+          report ?? { id: "report", path: "Y:\\accounts\\Transfers\\LATEST RAW DATA.xls" },
+          sheets ?? { id: "sheets", path: "Y:\\accounts\\Transfers" },
+          ...lookups.filter((item) => item.id !== "report" && item.id !== "sheets"),
+        ],
+      };
+    }
     if (tool.id !== "tool-letters" && !/letters and sf/i.test(tool.name)) return tool;
     const lookups = [...(tool.lookups ?? [])];
     const lists = lookups.find((item) => item.id === "lists");

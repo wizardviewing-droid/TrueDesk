@@ -72,10 +72,11 @@ function createWindow() {
   void window.loadURL(`http://127.0.0.1:${PORT}/`);
 }
 
-ipcMain.handle("pick-folder", async () => {
+ipcMain.handle("pick-folder", async (_event, start) => {
   const parent = BrowserWindow.getFocusedWindow();
   const result = await dialog.showOpenDialog(parent ?? undefined, {
     title: "Select the folder",
+    defaultPath: typeof start === "string" && start.trim() ? start.trim() : undefined,
     properties: ["openDirectory"],
   });
   if (result.canceled || !result.filePaths[0]) return null;
@@ -161,6 +162,17 @@ ipcMain.handle("letters-write", async (_event, payload) => {
     extra += 1;
   }
   await fs.promises.writeFile(dest, bytes);
+  return dest;
+});
+
+ipcMain.handle("letters-delete", async (_event, payload) => {
+  if (!payload || typeof payload !== "object") throw new Error("That file could not be deleted.");
+  const dest = insideRoot(payload.root, payload.filePath);
+  const base = path.basename(dest);
+  if (!/^Transfers - \d{2}\.\d{2}\.\d{4}\.xlsx$/i.test(base)) throw new Error("Only a saved transfer sheet can be deleted.");
+  const stat = await fs.promises.stat(dest);
+  if (!stat.isFile()) throw new Error("That is not a file.");
+  await fs.promises.unlink(dest);
   return dest;
 });
 

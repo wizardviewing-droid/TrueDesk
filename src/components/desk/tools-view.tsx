@@ -88,7 +88,7 @@ function ToolSettings({
 
   async function choose(sourceId: string) {
     const folder = needs.find((need) => need.id === sourceId)?.folder;
-    const picked = folder ? await pickFolderPath() : await pickFilePath();
+    const picked = folder ? await pickFolderPath(paths[sourceId] ?? "") : await pickFilePath();
     if (picked === "cancel") return;
     if (picked === "unavailable") {
       setNote("Select location works in the Windows app. You can still paste a path.");
@@ -123,7 +123,7 @@ function ToolSettings({
               <input
                 className="input"
                 value={paths[need.id] ?? ""}
-                placeholder="No file selected"
+                placeholder={need.folder ? "No folder selected" : "No file selected"}
                 onChange={(event) => setPaths((current) => ({ ...current, [need.id]: event.target.value }))}
               />
             </label>
