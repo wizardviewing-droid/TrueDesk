@@ -5,7 +5,7 @@ export const TRANSFER_PATHS = {
   sheets: "Y:\\accounts\\Transfers",
 } as const;
 
-export type TransferBand = "ready" | "matched" | "settled" | "short" | "small";
+export type TransferBand = "ready" | "short" | "matched" | "settled";
 
 export type TransferRow = {
   matter: string;
@@ -34,17 +34,14 @@ export type TransferMemory = {
   comments: Record<string, string>;
 };
 
-export const TRANSFER_BANDS: { id: TransferBand | "all" | "dropped"; title: string; detail: string }[] = [
+export const TRANSFER_BANDS: { id: TransferBand | "all"; title: string; detail: string }[] = [
   { id: "all", title: "All", detail: "Every matter on today's report" },
   { id: "ready", title: "Ready", detail: "Unpaid bill less unpaid purchase ledger, and the client balance covers it" },
   { id: "short", title: "Short", detail: "Part of the bill is transferable, but the client balance does not cover it" },
   { id: "matched", title: "Balances match", detail: "The office balance and the client balance are the same" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
-  { id: "small", title: "Small and conveyancing", detail: "Purchase, sale, remortgage, or a transferable amount under £25" },
-  { id: "dropped", title: "Dropped off", detail: "On the last report, not on this one" },
 ];
 
-const CONVEYANCING = /^(purchase|sale|re-?mortgage|transfer of equity)$/i;
 const PENNY = 0.009;
 
 function pence(value: number): number {
@@ -105,24 +102,18 @@ function settledText(value: unknown): string {
 }
 
 export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" | "leave" | "gap" | "comment" | "fresh" | "linked">): Pick<TransferRow, "bands" | "canTransfer" | "leave" | "gap"> {
-  const { bills, pl, office, clientBalance, settled, matterType } = row;
+  const { bills, pl, office, clientBalance, settled } = row;
   const billed = Math.max(0, bills - Math.max(pl, 0));
   const canTransfer = Math.min(Math.max(clientBalance, 0), billed);
   const gap = Math.max(0, billed - Math.max(clientBalance, 0));
   const covered = billed > PENNY && clientBalance + PENNY >= billed;
   const matched = Math.abs(Math.abs(office) - clientBalance) <= 0.02 && Math.abs(office) > PENNY && clientBalance > PENNY;
   const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
-  const small = CONVEYANCING.test(matterType.trim()) || (billed > PENNY && billed < 25);
   const can = pence(canTransfer);
   const left = pence(Math.max(0, clientBalance - canTransfer));
   const shortfall = pence(gap);
-  const bands: TransferBand[] = [];
-  if (small) bands.push("small");
-  else if (covered) bands.push("ready");
-  else if (billed > PENNY) bands.push("short");
-  if (matched) bands.push("matched");
-  if (settledOn) bands.push("settled");
-  return { bands, canTransfer: can, leave: left, gap: shortfall };
+  const band: TransferBand | null = covered ? "ready" : billed > PENNY ? "short" : matched ? "matched" : settledOn ? "settled" : null;
+  return { bands: band ? [band] : [], canTransfer: can, leave: left, gap: shortfall };
 }
 
 export function parseTransferReport(bytes: ArrayBuffer | Uint8Array): Omit<TransferRow, "comment" | "fresh" | "linked">[] {
@@ -184,7 +175,7 @@ export function transferFileName(date = new Date()): string {
   return `Transfers - ${day}.${month}.${date.getFullYear()}.xlsx`;
 }
 
-export function transferWorkbook(rows: TransferRow[], dropped: { matter: string; client: string; comment: string }[]): Uint8Array {
+export function transferWorkbook(rows: TransferRow[]): Uint8Array {
   const book = XLSX.utils.book_new();
   const header = ["Matter", "Client", "Type", "Work type", "Unpaid bills", "Unpaid disbs", "Unpaid PL", "Office balance", "Client balance", "Can transfer", "Leave on client", "Shortfall", "Settled", "Labels", "Comment"];
   const body = rows.map((row) => [
@@ -205,13 +196,6 @@ export function transferWorkbook(rows: TransferRow[], dropped: { matter: string;
     row.comment,
   ]);
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([header, ...body]), "Transfers");
-  if (dropped.length) {
-    XLSX.utils.book_append_sheet(
-      book,
-      XLSX.utils.aoa_to_sheet([["Matter", "Client", "Comment"], ...dropped.map((row) => [row.matter, row.client, row.comment])]),
-      "Dropped off",
-    );
-  }
   const out = XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer | Uint8Array;
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }

@@ -22,15 +22,12 @@ import {
 } from "@/lib/desk/transfers";
 import type { DeskTool } from "@/lib/desk/types";
 
-const BAND_WASH: Record<string, string> = {
+const TILE: Record<string, string> = {
   all: "border-navy bg-navy text-paper",
-  ready: "border-[#1f6b3a] bg-[#e7f6ec] text-[#14361f]",
-  unbilled: "border-[#a68400] bg-[#fff6cc] text-[#5c4a00]",
-  matched: "border-[#c45c12] bg-[#fff1e6] text-[#6b3208]",
-  settled: "border-[#5c4d99] bg-[#f3f0ff] text-[#2e2850]",
-  short: "border-[#b42318] bg-[#fdeceb] text-[#7a1a14]",
-  small: "border-[#8a8175] bg-[#f6f4f0] text-[#3f3a34]",
-  dropped: "border-line bg-paper text-navy",
+  ready: "border-[#1f6b3a] bg-[#1f6b3a] text-white",
+  short: "border-[#b42318] bg-[#b42318] text-white",
+  matched: "border-[#c45c12] bg-[#e07a2f] text-white",
+  settled: "border-[#5c4d99] bg-[#5c4d99] text-white",
 };
 
 export function TransfersDesk({ tool }: { tool: DeskTool }) {
@@ -42,8 +39,8 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const sheetFolder = tool.lookups?.find((item) => item.id === "sheets")?.path ?? "";
   const memoryRef = useRef<TransferMemory>(emptyMemory());
   const [rows, setRows] = useState<TransferRow[]>([]);
-  const [dropped, setDropped] = useState<{ matter: string; client: string; comment: string }[]>([]);
-  const [band, setBand] = useState<TransferBand | "all" | "dropped" | null>(null);
+  const [band, setBand] = useState<TransferBand | "all" | null>(null);
+  const [pending, setPending] = useState<TransferRow | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -67,12 +64,11 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
       };
       memoryRef.current = nextMemory;
       setRows(joined.rows);
-      setDropped(joined.dropped);
       setBand("all");
       setLoaded(file.name);
       setLoadId((value) => value + 1);
       await deskDisk().writeTransfers(JSON.stringify(nextMemory));
-      setNote(await saveSheet(joined.rows, joined.dropped));
+      setNote(await saveSheet(joined.rows));
     } catch (error) {
       setNote(error instanceof Error ? error.message : "That report could not be loaded.");
     } finally {
@@ -100,19 +96,19 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     }
   }
 
-  async function saveSheet(nextRows: TransferRow[], nextDropped: { matter: string; client: string; comment: string }[]) {
+  async function saveSheet(nextRows: TransferRow[]) {
     const folder = sheetFolder.trim();
     if (!folder) return "Comments are kept. Choose a folder in settings and the daily sheet will be saved there.";
     const name = transferFileName();
     try {
-      const saved = await saveNamedSheet(folder, name, bytesToBase64(transferWorkbook(nextRows, nextDropped)));
+      const saved = await saveNamedSheet(folder, name, bytesToBase64(transferWorkbook(nextRows)));
       return `Today's sheet saved to ${saved}`;
     } catch (error) {
       return error instanceof Error ? error.message : "Today's sheet could not be saved.";
     }
   }
 
-  async function commitComment(matter: string, comment: string, list: "rows" | "dropped") {
+  async function commitComment(matter: string, comment: string) {
     const memory = memoryRef.current;
     const nextMemory: TransferMemory = {
       ...memory,
@@ -120,14 +116,11 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
       comments: { ...memory.comments, [matter]: comment },
     };
     memoryRef.current = nextMemory;
-    const nextRows = list === "rows" ? rows.map((row) => (row.matter === matter ? { ...row, comment } : row)) : rows;
-    const nextDropped = dropped.map((row) => (row.matter === matter ? { ...row, comment } : row));
-    if (list === "rows") setRows(nextRows);
-    setDropped(nextDropped);
+    const nextRows = rows.map((row) => (row.matter === matter ? { ...row, comment } : row));
+    setRows(nextRows);
     try {
       await deskDisk().writeTransfers(JSON.stringify(nextMemory));
-      const saved = await saveSheet(nextRows, nextDropped);
-      setNote(saved);
+      setNote(await saveSheet(nextRows));
     } catch (error) {
       showToast(error instanceof Error ? error.message : "That comment could not be saved.");
     }
@@ -145,19 +138,37 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
 
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((row) => {
-    if (band && band !== "all" && band !== "dropped" && !row.bands.includes(band)) return false;
+    if (band && band !== "all" && !row.bands.includes(band)) return false;
     if (!needle) return true;
     return [row.matter, row.client, row.matterType, row.worktype, row.comment].join(" ").toLowerCase().includes(needle);
   });
-  const droppedShown = dropped.filter((row) => !needle || [row.matter, row.client, row.comment].join(" ").toLowerCase().includes(needle));
-
-  function tileMoney(id: TransferBand | "all" | "dropped") {
-    if (id === "dropped") return dropped.length ? `${dropped.length}` : "0";
+  function tileMoney(id: TransferBand | "all") {
     const list = id === "all" ? rows : rows.filter((row) => row.bands.includes(id));
-    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : id === "matched" ? row.clientBalance : row.canTransfer), 0);
+    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : id === "matched" || id === "settled" ? row.clientBalance : row.canTransfer), 0);
     return `${list.length} · ${money(total)}`;
   }
 
+  function taskTitle(row: TransferRow) {
+    const amount = row.canTransfer || row.gap;
+    return amount ? `Transfer ${money(amount)} on ${row.matter}` : `Transfer on ${row.matter}`;
+  }
+
+  const sheet = (
+    <TransferSheet
+      key={loadId}
+      rows={shown}
+      tasks={tasks}
+      onComment={(matter, comment) => void commitComment(matter, comment)}
+      onTask={(row) => {
+        const existing = tasks.find((task) => task.matter === row.matter && task.status !== "done");
+        if (existing) {
+          openTask(existing.id);
+          return;
+        }
+        setPending(row);
+      }}
+    />
+  );
   function takeFiles(list: FileList | File[]) {
     const file = [...list].find((item) => /\.(xls|xlsx|xlsm|xlsb|csv)$/i.test(item.name));
     if (!file) {
@@ -167,35 +178,11 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     void readReport(file);
   }
 
-  const sheet = band === "dropped" ? (
-    <DroppedSheet key={loadId} rows={droppedShown} onComment={(matter, comment) => void commitComment(matter, comment, "dropped")} />
-  ) : (
-    <TransferSheet
-      key={loadId}
-      rows={shown}
-      tasks={tasks}
-      onComment={(matter, comment) => void commitComment(matter, comment, "rows")}
-      onTask={(row) => {
-        const existing = tasks.find((task) => task.matter === row.matter && task.status !== "done");
-        if (existing) {
-          openTask(existing.id);
-          return;
-        }
-        const amount = row.canTransfer || row.gap;
-        createTask({
-          title: amount ? `Transfer ${money(amount)} on ${row.matter}` : `Transfer on ${row.matter}`,
-          matter: row.matter,
-          client: row.client,
-        });
-      }}
-    />
-  );
-
   if (rows.length) {
     return (
       <div className="fixed inset-0 z-40 flex flex-col bg-card">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-          <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); }}>Close</button>
+          <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); setPending(null); }}>Close</button>
           <p className="font-semibold text-navy">{loaded}</p>
           <p className="text-sm text-muted">Can transfer is the unpaid bill less the unpaid purchase ledger. Unpaid disbursements are not included.</p>
           <input className="input ml-auto max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -205,7 +192,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
             <button
               key={item.id}
               type="button"
-              className={cx("shrink-0 rounded-lg border px-3 py-2 text-left", band === item.id ? BAND_WASH[item.id] : "border-line bg-card text-navy")}
+              className={cx("shrink-0 rounded-lg border-2 px-3 py-2 text-left", TILE[item.id], band === item.id ? "ring-2 ring-navy ring-offset-2" : "")}
               onClick={() => setBand(item.id)}
             >
               <span className="block text-sm font-semibold">{item.title}</span>
@@ -215,6 +202,29 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
         </div>
         {note ? <p className="px-3 pb-1 text-sm text-navy">{note}</p> : null}
         <div className="min-h-0 flex-1">{sheet}</div>
+        {pending ? (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-navy/40 p-4">
+            <div className="w-full max-w-md rounded-xl bg-card p-5 text-navy shadow-lg">
+              <p className="text-lg font-semibold">Add this task?</p>
+              <p className="mt-2 text-sm">{pending.matter} · {pending.client}</p>
+              <p className="mt-1 text-sm text-muted">{taskTitle(pending)}</p>
+              <div className="mt-4 flex gap-2">
+                <button
+                  type="button"
+                  className="btn btn-navy"
+                  onClick={() => {
+                    createTask({ title: taskTitle(pending), matter: pending.matter, client: pending.client }, false);
+                    showToast("Task added.");
+                    setPending(null);
+                  }}
+                >
+                  Add task
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -323,51 +333,17 @@ function TransferSheet({
   );
 }
 
-function DroppedSheet({
-  rows,
-  onComment,
-}: {
-  rows: { matter: string; client: string; comment: string }[];
-  onComment: (matter: string, comment: string) => void;
-}) {
-  return (
-    <div className="transfer-sheet">
-      <div className="transfer-dropped-head">
-        {["Matter", "Client", "Comment"].map((title) => (
-          <div key={title} className="cell cell-head">{title}</div>
-        ))}
-      </div>
-      {rows.length === 0 ? <p className="px-3 py-6 text-sm text-muted">Every matter from the last report is still on this one.</p> : rows.map((row) => (
-        <div key={row.matter} className="transfer-dropped-row">
-          <div className="cell font-semibold">{row.matter}</div>
-          <div className="cell">{row.client}</div>
-          <div className="cell">
-            <input
-              className="w-full bg-transparent outline-none"
-              aria-label={`Comment for ${row.matter}`}
-              defaultValue={row.comment}
-              onBlur={(event) => {
-                if (event.target.value !== row.comment) onComment(row.matter, event.target.value);
-              }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function bandLabel(band: TransferBand): string {
   if (band === "ready") return "Ready";
-  if (band === "matched") return "Balances match";
-  if (band === "settled") return "Settled";
   if (band === "short") return "Short";
-  return "Small";
+  if (band === "matched") return "Balances match";
+  return "Settled";
 }
 
 function rowTone(row: TransferRow): string {
   if (row.bands.includes("ready")) return "is-ready";
   if (row.bands.includes("short")) return "is-short";
   if (row.bands.includes("matched")) return "is-exact";
+  if (row.bands.includes("settled")) return "is-disbs";
   return "";
 }
