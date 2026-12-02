@@ -30,6 +30,7 @@ const TILE: Record<string, string> = {
   ready: "border-[#1f6b3a] bg-[#1f6b3a] text-white",
   short: "border-[#b42318] bg-[#b42318] text-white",
   matched: "border-[#c45c12] bg-[#e07a2f] text-white",
+  review: "border-[#8a6a12] bg-[#a68400] text-white",
   settled: "border-[#5c4d99] bg-[#5c4d99] text-white",
 };
 
@@ -216,7 +217,7 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   });
   function tileMoney(id: TransferBand | "all") {
     const list = id === "all" ? rows : rows.filter((row) => row.bands.includes(id));
-    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : id === "matched" || id === "settled" ? row.clientBalance : row.canTransfer), 0);
+    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : id === "review" ? row.bills : id === "matched" || id === "settled" ? row.clientBalance : row.canTransfer), 0);
     return `${list.length} · ${money(total)}`;
   }
 
@@ -452,6 +453,7 @@ function bandLabel(band: TransferBand): string {
   if (band === "ready") return "Ready";
   if (band === "short") return "Short";
   if (band === "matched") return "Balances match";
+  if (band === "review") return "To review";
   return "Settled";
 }
 
@@ -459,6 +461,7 @@ function rowTone(row: TransferRow): string {
   if (row.bands.includes("ready")) return "is-ready";
   if (row.bands.includes("short")) return "is-short";
   if (row.bands.includes("matched")) return "is-exact";
+  if (row.bands.includes("review")) return "is-review";
   if (row.bands.includes("settled")) return "is-disbs";
   return "";
 }

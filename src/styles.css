@@ -260,6 +260,9 @@
   .transfer-row.is-disbs .cell:first-child {
     box-shadow: inset 4px 0 0 #1e4f8a;
   }
+  .transfer-row.is-review .cell:first-child {
+    box-shadow: inset 4px 0 0 #a68400;
+  }
   .transfer-row.is-exact .cell:first-child {
     box-shadow: inset 4px 0 0 #c45c12;
   }
