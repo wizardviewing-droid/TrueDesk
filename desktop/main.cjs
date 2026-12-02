@@ -146,6 +146,36 @@ ipcMain.handle("letters-dir", async (_event, folder) => {
   return names.slice(0, 20000).map((name) => ({ name, path: path.join(base, name) }));
 });
 
+async function writeCommitted(dest, bytes) {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  const backup = `${dest}.${process.pid}.bak`;
+  await fs.promises.writeFile(tmp, bytes);
+  try {
+    await fs.promises.rename(tmp, dest);
+    return;
+  } catch (error) {
+    if (!error || (error.code !== "EEXIST" && error.code !== "EPERM")) {
+      await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+  await fs.promises.rm(backup, { force: true }).catch(() => {});
+  try {
+    await fs.promises.rename(dest, backup);
+  } catch (error) {
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+  try {
+    await fs.promises.rename(tmp, dest);
+  } catch (error) {
+    await fs.promises.rename(backup, dest).catch(() => {});
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
+  await fs.promises.rm(backup, { force: true }).catch(() => {});
+}
+
 ipcMain.handle("letters-write", async (_event, payload) => {
   if (!payload || typeof payload !== "object") throw new Error("That list could not be saved.");
   const folder = payload.filePath ? path.dirname(insideRoot(payload.root, payload.filePath)) : path.join(assertDeskPath(payload.root), String(payload.year || ""), String(payload.month || ""));
@@ -159,7 +189,8 @@ ipcMain.handle("letters-write", async (_event, payload) => {
   const bytes = Buffer.from(packed, "base64");
   if (payload.filePath) {
     const dest = insideRoot(payload.root, payload.filePath);
-    await fs.promises.writeFile(dest, bytes);
+    if (!/\.xlsx$/i.test(dest)) throw new Error("Only a spreadsheet list can be updated. Letters and bills are left as they are.");
+    await writeCommitted(dest, bytes);
     return dest;
   }
   const raw = path.basename(String(payload.name || "list.xlsx")).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
@@ -170,7 +201,7 @@ ipcMain.handle("letters-write", async (_event, payload) => {
     dest = path.join(folder, `${stem} (${extra}).xlsx`);
     extra += 1;
   }
-  await fs.promises.writeFile(dest, bytes);
+  await writeCommitted(dest, bytes);
   return dest;
 });
 

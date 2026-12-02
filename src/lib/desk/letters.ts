@@ -89,3 +89,9 @@ export function letterBody(): string {
 export function sentName(name: string): string {
   return /^sent\b/i.test(name) ? name : `SENT ${name}`;
 }
+
+/** Only the workbook this tool saved. Run must not overwrite a letter or a bill. */
+export function isSavedList(filePath: string): boolean {
+  const name = filePath.split(/[/\\]/).pop() ?? "";
+  return /^Email letters and SF bills - \d{2}\.\d{2}\.\d{4}( \(\d+\))?\.xlsx$/i.test(name);
+}

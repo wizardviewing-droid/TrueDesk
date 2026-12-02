@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
 import { desktopApi, filesFromPath } from "@/lib/desk/desktop";
-import { LETTER_PATHS, LETTER_TO, OLD_LISTS_PATH, billFile, cleanEmail, letterBody, letterFile, listStamp } from "@/lib/desk/letters";
+import { LETTER_PATHS, LETTER_TO, OLD_LISTS_PATH, billFile, cleanEmail, isSavedList, letterBody, letterFile, listStamp } from "@/lib/desk/letters";
 import { bytesToBase64 } from "@/lib/desk/tools-run";
 import type { DeskTool } from "@/lib/desk/types";
 import { useDesk } from "@/lib/desk/store";
@@ -116,14 +116,20 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
   }, [root]);
 
   async function openList(filePath: string) {
-    setSelected(filePath);
     setRan(false);
     setNote("");
-    const [saved] = await filesFromPath(filePath).catch(() => []);
-    if (!saved) {
-      setNote("That file could not be read into the grid. Choose the spreadsheet of matter numbers.");
+    if (!/\.(xlsx|xlsm|xls|xlsb|csv)$/i.test(filePath)) {
+      setSelected("");
+      setNote("That file was left as it is. Letters and bills are not changed.");
       return;
     }
+    const [saved] = await filesFromPath(filePath).catch(() => []);
+    if (!saved) {
+      setSelected("");
+      setNote("That file could not be read into the grid. It was left as it is.");
+      return;
+    }
+    setSelected(filePath);
     const table = sheetRows(await saved.arrayBuffer(), "Matters").slice(1);
     const loaded = table
       .map((row) => ({
@@ -278,7 +284,7 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
       }
       setLines(pad(made));
       setRan(true);
-      if (selected && api.lettersWrite) {
+      if (selected && isSavedList(selected) && api.lettersWrite) {
         await api.lettersWrite({ root, filePath: selected, base64: bytesToBase64(listBytes(sheetFrom(made))) });
       }
       setNote(emailPath ? "" : "No email list is set, so the messages have no CC address. Choose it in Settings.");
