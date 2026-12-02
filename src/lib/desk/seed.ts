@@ -47,7 +47,7 @@ export function buildSeed(): DeskData {
       {
         id: "tool-transfers",
         name: "Client to office transfers",
-        description: "Load the daily transfer report. Comments stay on the matter and come back the next day.",
+        description: "Drop the daily transfer report. Only billed paid disbursements, profit costs and VAT can be transferred.",
         kind: "transfers",
         pinned: false,
         lookups: [

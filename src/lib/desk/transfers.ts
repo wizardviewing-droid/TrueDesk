@@ -5,7 +5,7 @@ export const TRANSFER_PATHS = {
   sheets: "Y:\\accounts\\Transfers",
 } as const;
 
-export type TransferBand = "ready" | "unbilled" | "disbs" | "exact" | "settled" | "short" | "small";
+export type TransferBand = "ready" | "unbilled" | "matched" | "settled" | "short" | "small";
 
 export type TransferRow = {
   matter: string;
@@ -36,13 +36,12 @@ export type TransferMemory = {
 
 export const TRANSFER_BANDS: { id: TransferBand | "all" | "dropped"; title: string; detail: string }[] = [
   { id: "all", title: "All", detail: "Every matter on today's report" },
-  { id: "ready", title: "Ready", detail: "Bill raised, nothing left on profit costs, client balance covers the bill" },
-  { id: "unbilled", title: "Bill, work still unbilled", detail: "Client balance covers the bill, but profit costs are still outstanding" },
-  { id: "disbs", title: "Disbursements", detail: "No bill yet, and client money can go towards the office disbursements" },
-  { id: "exact", title: "Exact cover", detail: "Client balance and office balance net off against the unpaid bill" },
+  { id: "ready", title: "Ready", detail: "The bill is covered. Nothing is left unbilled" },
+  { id: "unbilled", title: "Bill, work still unbilled", detail: "The bill can be transferred. Profit costs are still outstanding and are not included" },
+  { id: "short", title: "Short", detail: "A bill is there, but the client balance does not cover it" },
+  { id: "matched", title: "Balances match", detail: "The office balance and the client balance are the same" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
-  { id: "short", title: "Short", detail: "There is something to transfer, but the client balance does not cover it" },
-  { id: "small", title: "Small and conveyancing", detail: "Purchase, sale, remortgage, or anything under £25" },
+  { id: "small", title: "Small and conveyancing", detail: "Purchase, sale, remortgage, or a bill under £25" },
   { id: "dropped", title: "Dropped off", detail: "On the last report, not on this one" },
 ];
 
@@ -108,33 +107,27 @@ function settledText(value: unknown): string {
 
 export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" | "leave" | "gap" | "comment" | "fresh" | "linked">): Pick<TransferRow, "bands" | "canTransfer" | "leave" | "gap"> {
   const { bills, disbs, pl, office, clientBalance, settled, matterType } = row;
-  const billReady = bills >= 1 && Math.abs(pl) <= PENNY && clientBalance + PENNY >= bills;
-  const billUnbilled = bills >= 1 && pl > PENNY && clientBalance + PENNY >= bills;
-  const disbNeed = Math.min(Math.max(disbs, 0), Math.abs(Math.min(office, 0)));
-  const disbBase = bills < 1 && disbs > PENNY && clientBalance > PENNY && office < -PENNY;
-  const exact = Math.abs(office + clientBalance - bills) <= PENNY && (clientBalance > PENNY || bills >= 1 || office < -PENNY);
-  const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
-  const shortBill = bills >= 1 && clientBalance + PENNY < bills;
-  const shortDisb = disbBase && clientBalance + PENNY < disbNeed;
-  let canTransfer = 0;
-  if (billReady || billUnbilled) canTransfer = bills;
-  else if (disbBase) canTransfer = Math.min(clientBalance, disbNeed);
+  const billed = bills > PENNY;
+  const canTransfer = billed ? Math.min(Math.max(clientBalance, 0), bills) : 0;
+  const gap = billed ? Math.max(0, bills - Math.max(clientBalance, 0)) : 0;
   const leave = Math.max(0, clientBalance - canTransfer);
-  const gap = shortBill ? Math.max(0, bills - clientBalance) : shortDisb ? Math.max(0, disbNeed - clientBalance) : 0;
+  const covered = billed && clientBalance + PENNY >= bills;
+  const matched = Math.abs(Math.abs(office) - clientBalance) <= 0.02 && Math.abs(office) > PENNY && clientBalance > PENNY;
+  const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
+  const size = billed ? bills : Math.max(Math.abs(office), clientBalance, Math.max(disbs, 0));
+  const small = CONVEYANCING.test(matterType.trim()) || (size > PENNY && size < 25);
   const can = pence(canTransfer);
   const left = pence(leave);
   const shortfall = pence(gap);
-  const considered = can > 0 ? can : Math.max(bills, disbs, clientBalance, Math.abs(office));
-  if (CONVEYANCING.test(matterType.trim()) || (considered > PENNY && considered < 25)) {
-    return { bands: ["small"], canTransfer: can, leave: left, gap: shortfall };
-  }
   const bands: TransferBand[] = [];
-  if (billReady) bands.push("ready");
-  if (billUnbilled) bands.push("unbilled");
-  if (disbBase) bands.push("disbs");
-  if (exact) bands.push("exact");
+  if (small) bands.push("small");
+  else {
+    if (covered && Math.abs(pl) <= PENNY) bands.push("ready");
+    if (covered && pl > PENNY) bands.push("unbilled");
+    if (billed && !covered) bands.push("short");
+  }
+  if (matched) bands.push("matched");
   if (settledOn) bands.push("settled");
-  if ((shortBill || shortDisb) && !billReady && !billUnbilled) bands.push("short");
   return { bands, canTransfer: can, leave: left, gap: shortfall };
 }
 

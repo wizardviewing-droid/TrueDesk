@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate } from "@/lib/desk/dates";
@@ -25,8 +26,7 @@ const BAND_WASH: Record<string, string> = {
   all: "border-navy bg-navy text-paper",
   ready: "border-[#1f6b3a] bg-[#e7f6ec] text-[#14361f]",
   unbilled: "border-[#a68400] bg-[#fff6cc] text-[#5c4a00]",
-  disbs: "border-[#1e4f8a] bg-[#e7f0fa] text-[#0c1c4d]",
-  exact: "border-[#c45c12] bg-[#fff1e6] text-[#6b3208]",
+  matched: "border-[#c45c12] bg-[#fff1e6] text-[#6b3208]",
   settled: "border-[#5c4d99] bg-[#f3f0ff] text-[#2e2850]",
   short: "border-[#b42318] bg-[#fdeceb] text-[#7a1a14]",
   small: "border-[#8a8175] bg-[#f6f4f0] text-[#3f3a34]",
@@ -49,21 +49,14 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState("");
   const [loadId, setLoadId] = useState(0);
+  const [hot, setHot] = useState(false);
 
-  async function load(path: string) {
-    const target = path.trim();
-    if (!target) {
-      setNote("Set the report path in settings, or choose a file.");
-      return;
-    }
+  async function readReport(file: File) {
     setBusy(true);
     setNote("");
     try {
-      const files = await filesFromPath(target);
-      const file = files[0];
-      if (!file) throw new Error("That report could not be read. Check the file in settings.");
       const parsed = parseTransferReport(await file.arrayBuffer());
-      if (!parsed.length) throw new Error("That file has no matters. Use the client to office transfer report.");
+      if (!parsed.length) throw new Error("That file has no matters. Drop the client to office transfer report.");
       const memory = parseMemory(await deskDisk().readTransfers());
       const joined = withMemory(parsed, memory);
       const nextMemory: TransferMemory = {
@@ -83,6 +76,26 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
     } catch (error) {
       setNote(error instanceof Error ? error.message : "That report could not be loaded.");
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function load(path: string) {
+    const target = path.trim();
+    if (!target) {
+      setNote("Drop the raw report, or set the usual file in settings.");
+      return;
+    }
+    setBusy(true);
+    setNote("");
+    try {
+      const files = await filesFromPath(target);
+      const file = files[0];
+      if (!file) throw new Error("That report could not be read. Drop the file instead.");
+      setBusy(false);
+      await readReport(file);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "That report could not be loaded.");
       setBusy(false);
     }
   }
@@ -141,73 +154,114 @@ export function TransfersDesk({ tool }: { tool: DeskTool }) {
   function tileMoney(id: TransferBand | "all" | "dropped") {
     if (id === "dropped") return dropped.length ? `${dropped.length}` : "0";
     const list = id === "all" ? rows : rows.filter((row) => row.bands.includes(id));
-    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : row.canTransfer), 0);
+    const total = list.reduce((sum, row) => sum + (id === "short" ? row.gap : id === "matched" ? row.clientBalance : row.canTransfer), 0);
     return `${list.length} · ${money(total)}`;
+  }
+
+  function takeFiles(list: FileList | File[]) {
+    const file = [...list].find((item) => /\.(xls|xlsx|xlsm|xlsb|csv)$/i.test(item.name));
+    if (!file) {
+      setNote("Drop the raw transfer report. It is the spreadsheet from the accounts system.");
+      return;
+    }
+    void readReport(file);
+  }
+
+  const sheet = band === "dropped" ? (
+    <DroppedSheet key={loadId} rows={droppedShown} onComment={(matter, comment) => void commitComment(matter, comment, "dropped")} />
+  ) : (
+    <TransferSheet
+      key={loadId}
+      rows={shown}
+      tasks={tasks}
+      onComment={(matter, comment) => void commitComment(matter, comment, "rows")}
+      onTask={(row) => {
+        const existing = tasks.find((task) => task.matter === row.matter && task.status !== "done");
+        if (existing) {
+          openTask(existing.id);
+          return;
+        }
+        const amount = row.canTransfer || row.gap;
+        createTask({
+          title: amount ? `Transfer ${money(amount)} on ${row.matter}` : `Transfer on ${row.matter}`,
+          matter: row.matter,
+          client: row.client,
+        });
+      }}
+    />
+  );
+
+  if (rows.length) {
+    return (
+      <div className="fixed inset-0 z-40 flex flex-col bg-card">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+          <button type="button" className="btn btn-ghost" onClick={() => { setRows([]); setBand(null); }}>Close</button>
+          <p className="font-semibold text-navy">{loaded}</p>
+          <p className="text-sm text-muted">Only the unpaid bill is transferable: billed paid disbursements, profit costs and VAT.</p>
+          <input className="input ml-auto max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <div className="flex gap-2 overflow-x-auto px-3 py-2">
+          {TRANSFER_BANDS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={cx("shrink-0 rounded-lg border px-3 py-2 text-left", band === item.id ? BAND_WASH[item.id] : "border-line bg-card text-navy")}
+              onClick={() => setBand(item.id)}
+            >
+              <span className="block text-sm font-semibold">{item.title}</span>
+              <span className="block text-sm font-semibold tabular-nums">{tileMoney(item.id)}</span>
+            </button>
+          ))}
+        </div>
+        {note ? <p className="px-3 pb-1 text-sm text-navy">{note}</p> : null}
+        <div className="min-h-0 flex-1">{sheet}</div>
+      </div>
+    );
   }
 
   return (
     <div className="grid gap-4">
+      <label
+        className={cx(
+          "relative block cursor-pointer overflow-hidden rounded-2xl border border-dashed border-navy/20 bg-linear-to-b from-paper to-card px-6 py-10 text-center",
+          hot && "border-gold bg-gold/15",
+        )}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setHot(true);
+        }}
+        onDragLeave={() => setHot(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setHot(false);
+          takeFiles(event.dataTransfer.files);
+        }}
+      >
+        <span className="mx-auto grid size-14 place-items-center rounded-full bg-navy text-gold shadow-sm">
+          <Upload className="size-6" aria-hidden="true" />
+        </span>
+        <span className="mt-3 block text-lg font-semibold text-navy">{busy ? "Reading the report…" : "Drop the raw transfer report"}</span>
+        <span className="mt-1 block text-sm text-muted">The accounts spreadsheet, as it comes out. Comments already saved come back onto the same matter.</span>
+        <input
+          className="sr-only"
+          type="file"
+          accept=".xls,.xlsx,.xlsm,.xlsb,.csv"
+          onChange={(event) => {
+            if (event.target.files?.length) takeFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+      </label>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-navy" disabled={busy} onClick={() => void load(reportPath)}>
-          {busy ? "Loading…" : "Load today's report"}
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void load(reportPath)}>
+          Or load the usual file
         </button>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void chooseFile()}>
           Choose a file
         </button>
-        <p className="text-sm text-muted">{loaded ? `Loaded ${loaded}` : reportPath || "No report path yet. Set one in settings."}</p>
       </div>
       {note ? <p className="text-sm text-navy">{note}</p> : null}
-      {rows.length ? (
-        <>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {TRANSFER_BANDS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={cx("rounded-xl border px-3 py-3 text-left", band === item.id ? BAND_WASH[item.id] : "border-line bg-card text-navy")}
-                onClick={() => setBand(item.id)}
-              >
-                <span className="block text-sm font-semibold">{item.title}</span>
-                <span className={cx("mt-1 block text-lg font-semibold tabular-nums", band === item.id ? "" : "text-navy")}>{tileMoney(item.id)}</span>
-                <span className={cx("mt-1 block text-xs", band === item.id ? "opacity-80" : "text-muted")}>{item.detail}</span>
-              </button>
-            ))}
-          </div>
-          {band ? (
-            <div className="grid gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-muted">Type a comment and leave the cell. It comes back on the next upload.</p>
-                <input className="input max-w-xs" placeholder="Search matter or client" value={query} onChange={(event) => setQuery(event.target.value)} />
-              </div>
-              {band === "dropped" ? (
-                <DroppedSheet key={loadId} rows={droppedShown} onComment={(matter, comment) => void commitComment(matter, comment, "dropped")} />
-              ) : (
-                <TransferSheet
-                  key={loadId}
-                  rows={shown}
-                  tasks={tasks}
-                  onComment={(matter, comment) => void commitComment(matter, comment, "rows")}
-                  onTask={(row) => {
-                    const existing = tasks.find((task) => task.matter === row.matter && task.status !== "done");
-                    if (existing) {
-                      openTask(existing.id);
-                      return;
-                    }
-                    const amount = row.canTransfer || row.gap;
-                    createTask({
-                      title: amount ? `Transfer ${money(amount)} on ${row.matter}` : `Transfer on ${row.matter}`,
-                      matter: row.matter,
-                      client: row.client,
-                    });
-                  }}
-                />
-              )}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <p className="text-sm text-muted">Load the report, then click a tile. That category opens as a sheet across the screen.</p>
-      )}
     </div>
   );
 }
@@ -226,7 +280,7 @@ function TransferSheet({
   return (
     <div className="transfer-sheet">
       <div className="transfer-head">
-        {["Matter", "Client", "Type", "Unpaid bill", "Disbs", "PL", "Office", "Client balance", "Can transfer", "Leave on client", "Settled", "Labels", "Comment", "Task"].map((title) => (
+        {["Matter", "Client", "Type", "Unpaid bill", "Unpaid disbs", "PL", "Office", "Client balance", "Can transfer", "Leave on client", "Settled", "Labels", "Comment", "Task"].map((title) => (
           <div key={title} className="cell cell-head">{title}</div>
         ))}
       </div>
@@ -306,8 +360,7 @@ function DroppedSheet({
 function bandLabel(band: TransferBand): string {
   if (band === "ready") return "Ready";
   if (band === "unbilled") return "Unbilled";
-  if (band === "disbs") return "Disbs";
-  if (band === "exact") return "Exact";
+  if (band === "matched") return "Balances match";
   if (band === "settled") return "Settled";
   if (band === "short") return "Short";
   return "Small";
@@ -317,7 +370,6 @@ function rowTone(row: TransferRow): string {
   if (row.bands.includes("ready")) return "is-ready";
   if (row.bands.includes("unbilled")) return "is-unbilled";
   if (row.bands.includes("short")) return "is-short";
-  if (row.bands.includes("disbs")) return "is-disbs";
-  if (row.bands.includes("exact")) return "is-exact";
+  if (row.bands.includes("matched")) return "is-exact";
   return "";
 }

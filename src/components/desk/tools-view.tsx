@@ -225,7 +225,7 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
         <div className={cx("relative overflow-hidden bg-linear-to-br px-6 py-6", look.wash, look.ink)}>
           <p className="text-[11px] font-semibold tracking-[0.16em] uppercase opacity-80">{look.eyebrow}</p>
           <h2 className="mt-1 text-3xl font-semibold">{tool.name}</h2>
-          <p className="mt-2 max-w-2xl text-sm opacity-90">Load the daily report. Click a tile and that category opens as a sheet. Comments stay on the matter for the next upload.</p>
+          <p className="mt-2 max-w-2xl text-sm opacity-90">Drop the raw accounts report. The sheet opens full screen. Only a billed amount can be transferred.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onSettings}>
               <Settings className="size-4" aria-hidden="true" />

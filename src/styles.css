@@ -200,30 +200,36 @@
     z-index: 1;
   }
   .transfer-sheet {
-    max-height: calc(100dvh - 18rem);
+    height: 100%;
     overflow: auto;
-    border: 1px solid var(--color-line);
-    border-radius: 0.75rem;
     background: var(--color-card);
   }
   .transfer-head,
   .transfer-row {
     display: grid;
     grid-template-columns:
-      8.5rem minmax(14rem, 1.5fr) 8.5rem 7.5rem 7.5rem 7rem 7.5rem 8rem 8rem 8rem 7.5rem 12rem minmax(16rem, 1.8fr) 6.5rem;
-    min-width: 124rem;
+      6.5rem minmax(10rem, 1.5fr) 6.5rem minmax(5.5rem, 0.8fr) minmax(5.5rem, 0.8fr) minmax(5rem, 0.7fr) minmax(5.5rem, 0.8fr) minmax(5.5rem, 0.8fr) minmax(5.5rem, 0.8fr) minmax(5.5rem, 0.8fr) 6.5rem minmax(7rem, 0.9fr) minmax(10rem, 1.4fr) 4.75rem;
+    width: 100%;
+    min-width: 100%;
   }
   .transfer-dropped-head,
   .transfer-dropped-row {
     display: grid;
     grid-template-columns: 8.5rem minmax(14rem, 1fr) minmax(18rem, 2fr);
-    min-width: 48rem;
+    width: 100%;
   }
   .transfer-head .cell,
   .transfer-dropped-head .cell {
     position: sticky;
     top: 0;
     z-index: 2;
+    height: auto;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .transfer-row .cell {
+    min-height: 2rem;
+    font-size: 0.8125rem;
   }
   .transfer-head .cell:first-child,
   .transfer-row .cell:first-child {
