@@ -315,6 +315,7 @@ function Editor({
         <option value="once">One-off</option>
         <option value="daily">Daily</option>
         <option value="weekly">Weekly</option>
+        <option value="biweekly">Biweekly</option>
         <option value="monthly">Monthly</option>
         <option value="quarterly">Quarterly</option>
         <option value="annual">Annual</option>

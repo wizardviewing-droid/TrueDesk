@@ -60,10 +60,11 @@ export function addMonthsISO(iso: string, months: number): string {
   return toISODate(d);
 }
 
-export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "monthly" | "quarterly" | "annual", today = todayISO()): string {
+export function nextRepeatDate(fromISO: string, repeat: "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual", today = todayISO()): string {
   const step = (iso: string) => {
     if (repeat === "daily") return addDays(iso, 1);
     if (repeat === "weekly") return addDays(iso, 7);
+    if (repeat === "biweekly") return addDays(iso, 14);
     if (repeat === "monthly") return addMonthsISO(iso, 1);
     if (repeat === "quarterly") return addMonthsISO(iso, 3);
     return addYearsISO(iso, 1);
@@ -125,13 +126,26 @@ function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual",
   return false;
 }
 
-export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string): boolean {
+export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string): boolean {
   if (!date || !iso) return false;
   if (!repeat || repeat === "once") return date === iso;
-  if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual") return false;
+  if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual" && repeat !== "biweekly") return false;
   if (repeat === "daily") return iso >= date;
   if (repeat === "weekly") return iso >= date && (utcDay(iso) - utcDay(date)) % 7 === 0;
+  if (repeat === "biweekly") return fortnightMatch(date, iso);
   if (repeat === "monthly" || repeat === "quarterly" || repeat === "annual") return rolledMatch(date, repeat, iso);
+  return false;
+}
+
+function fortnightMatch(anchor: string, iso: string): boolean {
+  if (iso < anchor) return false;
+  const span = utcDay(iso) - utcDay(anchor);
+  if (span >= 0 && span % 14 === 0) return onWorkingDay(iso) === iso;
+  for (let ahead = 1; ahead <= 6; ahead += 1) {
+    const nominal = addDays(iso, ahead);
+    const gap = utcDay(nominal) - utcDay(anchor);
+    if (gap >= 0 && gap % 14 === 0 && onWorkingDay(nominal) === iso) return true;
+  }
   return false;
 }
 

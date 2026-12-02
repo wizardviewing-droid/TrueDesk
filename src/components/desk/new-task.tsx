@@ -97,6 +97,7 @@ export function NewTaskDialog() {
               <option value="once">{repeatLabel("once")}</option>
               <option value="daily">{repeatLabel("daily")}</option>
               <option value="weekly">{repeatLabel("weekly")}</option>
+              <option value="biweekly">{repeatLabel("biweekly")}</option>
               <option value="monthly">{repeatLabel("monthly")}</option>
               <option value="quarterly">{repeatLabel("quarterly")}</option>
               <option value="annual">{repeatLabel("annual")}</option>
