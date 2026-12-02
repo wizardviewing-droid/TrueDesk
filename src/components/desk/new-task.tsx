@@ -52,18 +52,19 @@ export function NewTaskDialog() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-navy/70 p-4" onClick={closeCompose}>
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-navy/70 p-4" onClick={closeCompose}>
       <form
-        className="card grid w-full max-w-lg gap-4 p-6 shadow-2xl"
+        className="card grid max-h-[calc(100dvh-2rem)] w-full max-w-lg grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden shadow-2xl"
         role="dialog"
         aria-label="Add a task"
         onClick={(event) => event.stopPropagation()}
         onSubmit={submit}
       >
-        <div>
+        <div className="px-6 pt-6">
           <h2 className="text-2xl font-semibold text-navy">Add a task</h2>
           <p className="mt-1 text-sm text-muted">Nothing is added until you press Add task.</p>
         </div>
+        <div className="grid min-h-0 content-start gap-4 overflow-y-auto px-6 py-4">
         <label>
           <span className="label">Title</span>
           <input className="input" value={title} autoFocus onChange={(event) => setTitle(event.target.value)} required />
@@ -178,7 +179,8 @@ export function NewTaskDialog() {
           <span className="label">Note</span>
           <textarea className="input min-h-20 py-2" value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
-        <div className="flex flex-wrap justify-end gap-2">
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">
           <button type="button" className="btn btn-ghost" onClick={closeCompose}>Cancel</button>
           <button type="submit" className="btn btn-gold" disabled={!title.trim()}>Add task</button>
         </div>
