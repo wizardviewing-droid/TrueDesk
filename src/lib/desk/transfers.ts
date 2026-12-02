@@ -39,7 +39,7 @@ export const TRANSFER_BANDS: { id: TransferBand | "all"; title: string; detail: 
   { id: "ready", title: "Ready", detail: "Unpaid bill less unpaid purchase ledger, and the client balance covers it" },
   { id: "short", title: "Short", detail: "Part of the bill is transferable, but the client balance does not cover it" },
   { id: "matched", title: "Balances match", detail: "Office and client balances match, and there is no unpaid bill" },
-  { id: "review", title: "To review", detail: "An unpaid bill, and the settled date is more than a month ago" },
+  { id: "review", title: "To review", detail: "An unpaid bill settled more than a month ago, and nothing on it can be transferred" },
   { id: "settled", title: "Settled", detail: "A settled date, and client money or an office debit is still there" },
 ];
 
@@ -121,11 +121,11 @@ export function classifyTransfer(row: Omit<TransferRow, "bands" | "canTransfer" 
   const unpaidExplains = (Math.abs(disbs) > PENNY && Math.abs(balance - Math.abs(disbs)) <= 0.02) || (Math.abs(pl) > PENNY && Math.abs(balance - Math.abs(pl)) <= 0.02);
   const matched = bills <= PENNY && sameBalance && !unpaidExplains;
   const settledOn = Boolean(settled) && (clientBalance > PENNY || office < -PENNY);
-  const review = bills > PENNY && olderThanMonth(settled);
+  const review = bills > PENNY && olderThanMonth(settled) && canTransfer <= PENNY;
   const can = pence(canTransfer);
   const left = pence(Math.max(0, clientBalance - canTransfer));
   const shortfall = pence(gap);
-  const band: TransferBand | null = review ? "review" : covered ? "ready" : billed > PENNY ? "short" : matched ? "matched" : settledOn ? "settled" : null;
+  const band: TransferBand | null = covered ? "ready" : canTransfer > PENNY ? "short" : review ? "review" : matched ? "matched" : settledOn ? "settled" : null;
   return { bands: band ? [band] : [], canTransfer: can, leave: left, gap: shortfall };
 }
 
