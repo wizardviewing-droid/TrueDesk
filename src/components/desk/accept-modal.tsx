@@ -17,7 +17,7 @@ export function AcceptModal() {
   const [reason, setReason] = useState("");
   const [declining, setDeclining] = useState(false);
 
-  const pending = data && user ? data.tasks.filter((task) => task.assigneeId === user.id && task.status === "pending") : [];
+  const pending = data && user ? data.tasks.filter((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)) : [];
   const waiting = pending.filter((task) => !snoozed.includes(task.id));
   const current = waiting[0];
   const signature = waiting.map((task) => task.id).join("|");
@@ -48,6 +48,7 @@ export function AcceptModal() {
   }
 
   if (!data || !user || !current) return null;
+  const teamTask = current.assigneeId.startsWith("group:");
   const from = data.users.find((person) => person.id === current.assignerId);
   const note = data.notes.find((item) => item.taskId === current.id);
   const files = data.attachments.filter((item) => item.taskId === current.id);
@@ -62,7 +63,9 @@ export function AcceptModal() {
             {from?.name ?? "A colleague"} has asked you to take this on
           </Dialog.Title>
           <Dialog.Description className="mt-3 text-muted">
-            Accept it and it goes on your diary. Decline it and it returns to them.
+            {teamTask
+              ? "Accept it and it sits on your list as well as the team list. Decline it and it stays on the team list."
+              : "Accept it and it goes on your diary. Decline it and it returns to them."}
           </Dialog.Description>
           <div className="mt-5 rounded-md bg-paper px-4 py-3">
             <p className="text-lg font-semibold">{current.title}</p>
@@ -131,7 +134,7 @@ export function DeskAlert() {
   const dismissNotice = useDesk((s) => s.dismissNotice);
   const openTask = useDesk((s) => s.openTask);
   const notice = data && user ? (data.notices ?? []).find((item) => item.userId === user.id && !item.read) : undefined;
-  const pending = data && user ? data.tasks.some((task) => task.assigneeId === user.id && task.status === "pending") : false;
+  const pending = data && user ? data.tasks.some((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)) : false;
 
   useEffect(() => {
     if (!notice || pending) return;

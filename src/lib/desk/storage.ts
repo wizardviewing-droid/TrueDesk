@@ -529,18 +529,18 @@ export async function publishTask(data: DeskData, taskId: string): Promise<strin
   const task = data.tasks.find((item) => item.id === taskId);
   if (!task) return null;
   const notes = data.notes.filter((item) => item.taskId === taskId);
-  const notice = (data.notices ?? []).find((item) => item.taskId === taskId && item.userId === task.assigneeId && !item.read) ?? null;
+  const notice = (data.notices ?? []).find((item) => item.taskId === taskId && !item.read && (item.userId === task.assigneeId || item.userId === task.doerId)) ?? null;
   const body = JSON.stringify({ savedAt: new Date().toISOString(), task, notes, notice });
   try {
+    await deskDisk().writeTeamTask(task.id, body);
     if (task.assigneeId.startsWith("group:")) {
-      await deskDisk().writeTeamTask(task.id, body);
       const named = task.doerId ? data.users.find((item) => item.id === task.doerId) : undefined;
       if (named) await deskDisk().writeInbox(named.username, task.id, body);
       return null;
     }
     const person = data.users.find((item) => item.id === task.assigneeId);
     if (!person) return "That person is not on the register.";
-    if (task.assigneeId === task.assignerId && !notice) return null;
+    if (task.assigneeId === task.assignerId && !notice && !task.doerId) return null;
     await deskDisk().writeInbox(person.username, task.id, body);
     return null;
   } catch (error) {
@@ -550,9 +550,11 @@ export async function publishTask(data: DeskData, taskId: string): Promise<strin
 
 export async function withdrawTask(taskId: string): Promise<void> {
   await deskDisk().deleteTaskCopy(taskId).catch(() => undefined);
+  const body = JSON.stringify({ removed: true, taskId, updatedAt: new Date().toISOString() });
+  await deskDisk().writeTeamTask(taskId, body).catch(() => undefined);
 }
 
-export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: Note[]; notices: Notice[] }> {
+export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: Note[]; notices: Notice[]; removed: { id: string; updatedAt: string }[] }> {
   const [personal, team] = await Promise.all([
     deskDisk().readInbox(user.username).catch(() => [] as string[]),
     deskDisk().readTeamTasks().catch(() => [] as string[]),
@@ -560,11 +562,26 @@ export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: 
   const tasks: Task[] = [];
   const notes: Note[] = [];
   const notices: Notice[] = [];
+  const removed = new Map<string, string>();
+  const seen = new Map<string, string>();
   for (const json of [...personal, ...team]) {
     try {
-      const value = JSON.parse(json) as { task?: Task; notes?: Note[]; notice?: Notice | null };
+      const value = JSON.parse(json) as { removed?: boolean; taskId?: string; updatedAt?: string; task?: Task; notes?: Note[]; notice?: Notice | null };
+      if (value.removed && value.taskId) {
+        const at = String(value.updatedAt || "");
+        if (!removed.has(value.taskId) || at > (removed.get(value.taskId) || "")) removed.set(value.taskId, at);
+        continue;
+      }
       if (!value.task?.id || !value.task.assigneeId) continue;
-      if (value.task.assigneeId !== user.id && value.task.doerId !== user.id && !seesTeamTask(value.task.assigneeId, user.role)) continue;
+      const at = value.task.updatedAt || "";
+      if (seen.has(value.task.id) && at <= (seen.get(value.task.id) || "")) continue;
+      seen.set(value.task.id, at);
+      const index = tasks.findIndex((item) => item.id === value.task?.id);
+      if (index >= 0) tasks.splice(index, 1);
+      if (value.task.assigneeId !== user.id && value.task.doerId !== user.id && !seesTeamTask(value.task.assigneeId, user.role)) {
+        tasks.push(value.task);
+        continue;
+      }
       tasks.push(value.task);
       if (value.notes) notes.push(...value.notes.filter((note) => note.taskId === value.task?.id));
       if (value.notice && value.notice.userId === user.id) notices.push(value.notice);
@@ -572,7 +589,7 @@ export async function readIncoming(user: User): Promise<{ tasks: Task[]; notes: 
       /* Ignore a file that is not a task. */
     }
   }
-  return { tasks, notes, notices };
+  return { tasks, notes, notices, removed: [...removed.entries()].map(([id, updatedAt]) => ({ id, updatedAt })) };
 }
 
 export async function persist(

@@ -39,6 +39,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const openTask = useDesk((s) => s.openTask);
   const openViewer = useDesk((s) => s.openViewer);
   const acceptTask = useDesk((s) => s.acceptTask);
+  const declineTask = useDesk((s) => s.declineTask);
   const setView = useDesk((s) => s.setView);
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
@@ -56,12 +57,12 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
     byWhen,
     true,
   );
-  const pending = data.tasks.filter((task) => visible(task) && task.assigneeId === user.id && task.status === "pending").sort(byWhen);
+  const pending = data.tasks.filter((task) => visible(task) && task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)).sort(byWhen);
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const yourTitle = lens === "done" ? "Today's completed tasks" : lens === "overdue" ? "Your overdue tasks" : lens === "open" ? "Today's outstanding tasks" : "Your tasks – today";
   const teamTitle = lens === "done" ? "Team completed today" : lens === "overdue" ? "Team overdue" : lens === "open" ? "Today's team tasks" : "Team tasks";
-  const teamShown = lens === "done" ? team.done : lens === "overdue" ? team.overdue : lens === "open" ? team.todayOpen : team.live;
+  const teamShown = lens === "done" ? team.done : lens === "overdue" ? team.overdue : lens === "open" ? team.todayOpen : [...team.live, ...team.done];
   const teamNote = user.role === "client"
     ? "Client team and All users only."
     : user.role === "office"
@@ -119,6 +120,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
                   <span className="text-sm text-muted">{task.time ? `${task.time} · ` : ""}{scheduleLabel(task)}</span>
                 </button>
                 <button type="button" className="btn btn-gold" onClick={() => acceptTask(task.id)}>Accept</button>
+                <button type="button" className="btn btn-ghost" onClick={() => declineTask(task.id, "")}>Decline</button>
                 {data.attachments.filter((file) => file.taskId === task.id).map((file) => (
                   <button key={file.id} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-md bg-paper px-2 text-left text-sm font-medium" onClick={() => openViewer(file.id)}>
                     <Paperclip className="size-3.5" aria-hidden="true" />

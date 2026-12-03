@@ -142,9 +142,31 @@ ipcMain.handle("letters-list", async (_event, root) => {
 
 ipcMain.handle("letters-dir", async (_event, folder) => {
   const base = assertDeskPath(folder);
-  const names = await fs.promises.readdir(base);
-  return names.slice(0, 20000).map((name) => ({ name, path: path.join(base, name) }));
+  const found = [];
+  await listDeskFiles(base, found, 20000);
+  return found;
 });
+
+async function listDeskFiles(folder, out, cap) {
+  if (out.length >= cap) return;
+  let names = [];
+  try {
+    names = await fs.promises.readdir(folder, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of names) {
+    if (out.length >= cap) return;
+    if (entry.name.startsWith("~$") || entry.name.startsWith(".")) continue;
+    const full = path.join(folder, entry.name);
+    if (entry.isDirectory()) {
+      await listDeskFiles(full, out, cap);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    out.push({ name: entry.name, path: full });
+  }
+}
 
 async function writeCommitted(dest, bytes) {
   const tmp = `${dest}.${process.pid}.tmp`;
@@ -316,51 +338,110 @@ ipcMain.handle("open-outlook", async (_event, payload) => {
   const files = [];
   if (Array.isArray(payload.files)) {
     for (const item of payload.files) {
-      if (typeof item === "string" && item.trim() && item.length < 400) files.push(item.trim());
+      if (typeof item === "string" && item.trim() && item.length < 1024) files.push(item.trim());
     }
   }
-  let filePath = "";
-  if (payload.fileBase64 && payload.fileName && payload.username) {
-    const folder = path.join(userFolder(APPLICATION, assertUsername(String(payload.username))), "opened");
+  if (payload.fileBase64 && payload.fileName) {
+    const username = String(payload.username || "");
+    const folder = username && USERNAME.test(username) && !RESERVED.has(username)
+      ? path.join(userFolder(APPLICATION, username), "opened")
+      : path.join(os.tmpdir(), "truedesk-opened");
     await fs.promises.mkdir(folder, { recursive: true });
     const raw = path.basename(String(payload.fileName)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 180);
-    filePath = path.join(folder, raw || "attachment");
+    const filePath = path.join(folder, raw || "attachment");
     const packed = String(payload.fileBase64);
     if (packed.length > 56_000_000) throw new Error("That file is too large to attach.");
     await fs.promises.writeFile(filePath, Buffer.from(packed, "base64"));
     files.push(filePath);
   }
-  const listPath = path.join(os.tmpdir(), `true-desk-mail-${Date.now()}.txt`);
-  await fs.promises.writeFile(listPath, files.join("\n"), "utf8");
-  const opened = await outlookMessage({ to, cc, subject, body, listPath });
-  await fs.promises.unlink(listPath).catch(() => {});
-  if (opened) return;
-  const parts = [`subject=${encodeURIComponent(subject)}`, `body=${encodeURIComponent(body)}`];
-  if (cc) parts.unshift(`cc=${encodeURIComponent(cc)}`);
-  await shell.openExternal(`mailto:${to}?${parts.join("&")}`);
+  try {
+    await outlookMessage({ to, cc, subject, body, files });
+  } catch (error) {
+    if (files.length) throw error instanceof Error ? error : new Error("Outlook could not attach the documents.");
+    const parts = [`subject=${encodeURIComponent(subject)}`, `body=${encodeURIComponent(body)}`];
+    if (cc) parts.unshift(`cc=${encodeURIComponent(cc)}`);
+    await shell.openExternal(`mailto:${to}?${parts.join("&")}`);
+  }
 });
 
-function outlookMessage({ to, cc, subject, body, listPath }) {
-  return new Promise((resolve) => {
+function sweepOldMailFiles() {
+  const dir = os.tmpdir();
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  for (const name of names) {
+    if (!name.startsWith("td-") && !name.startsWith("true-desk-mail-")) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = fs.statSync(full);
+      if (stat.isFile() && stat.mtimeMs < cutoff) fs.rmSync(full, { force: true });
+    } catch {
+      /* A file still in use can stay. */
+    }
+  }
+}
+
+function outlookMessage({ to, cc, subject, body, files }) {
+  return new Promise((resolve, reject) => {
+    sweepOldMailFiles();
+    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const jobPath = path.join(os.tmpdir(), `true-desk-mail-${id}.json`);
+    const scriptPath = path.join(os.tmpdir(), `true-desk-mail-${id}.ps1`);
     const script = [
       "$ErrorActionPreference = 'Stop'",
+      "$json = [System.IO.File]::ReadAllText($env:TD_JOB)",
+      "$job = $json | ConvertFrom-Json",
       "$outlook = New-Object -ComObject Outlook.Application",
       "$mail = $outlook.CreateItem(0)",
-      "$mail.To = $env:TD_TO",
-      "if ($env:TD_CC) { $mail.CC = $env:TD_CC }",
-      "$mail.Subject = $env:TD_SUBJECT",
-      "$mail.Body = $env:TD_BODY",
-      "if ($env:TD_LIST -and (Test-Path -LiteralPath $env:TD_LIST)) {",
-      "  Get-Content -LiteralPath $env:TD_LIST | ForEach-Object { if ($_ -and (Test-Path -LiteralPath $_)) { $null = $mail.Attachments.Add($_) } }",
+      "$mail.To = [string]$job.to",
+      "if ($job.cc) { $mail.CC = [string]$job.cc }",
+      "$mail.Subject = [string]$job.subject",
+      "$mail.Body = [string]$job.body",
+      "$added = 0",
+      "$wanted = 0",
+      "foreach ($src in @($job.files)) {",
+      "  $path = [string]$src",
+      "  if ([string]::IsNullOrWhiteSpace($path)) { continue }",
+      "  $wanted += 1",
+      "  if (-not (Test-Path -LiteralPath $path)) { throw \"Missing document: $path\" }",
+      "  $name = [System.IO.Path]::GetFileName($path)",
+      "  $safe = [regex]::Replace($name, '[<>:\"/\\\\|?*]', '_')",
+      "  $dest = Join-Path $env:TEMP ('td-' + [guid]::NewGuid().ToString('n') + '-' + $safe)",
+      "  [System.IO.File]::Copy($path, $dest, $true)",
+      "  $null = $mail.Attachments.Add($dest)",
+      "  $added += 1",
       "}",
+      "if ($wanted -gt 0 -and $added -ne $wanted) { throw 'A document could not be attached.' }",
+      "if ($added -gt 0) { $mail.Save() }",
       "$mail.Display()",
-    ].join("; ");
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      env: { ...process.env, TD_TO: to, TD_CC: cc, TD_SUBJECT: subject, TD_BODY: body, TD_LIST: listPath },
+    ].join("\r\n");
+    fs.writeFileSync(jobPath, `\uFEFF${JSON.stringify({ to, cc, subject, body, files })}`, "utf8");
+    fs.writeFileSync(scriptPath, script, "utf8");
+    let errorText = "";
+    const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath], {
+      env: { ...process.env, TD_JOB: jobPath },
       windowsHide: true,
     });
-    child.on("error", () => resolve(false));
-    child.on("exit", (code) => resolve(code === 0));
+    child.stderr?.on("data", (chunk) => {
+      errorText += String(chunk);
+    });
+    const finish = () => {
+      fs.promises.unlink(jobPath).catch(() => {});
+      fs.promises.unlink(scriptPath).catch(() => {});
+    };
+    child.on("error", (error) => {
+      finish();
+      reject(error);
+    });
+    child.on("exit", (code) => {
+      finish();
+      if (code === 0) resolve();
+      else reject(new Error((errorText.trim() || "Outlook could not open the message with the documents attached.").slice(0, 500)));
+    });
   });
 }
 
@@ -708,7 +789,6 @@ ipcMain.handle("read-team-tasks", async () => {
 ipcMain.handle("delete-task-copy", async (_event, taskId) => {
   const id = assertFileId(taskId);
   await Promise.all(["application", "backup"].map(async (slot) => {
-    await fs.promises.rm(path.join(ROOTS[slot], "team-inbox", `${id}.json`), { force: true });
     let names = [];
     try {
       names = await fs.promises.readdir(ROOTS[slot]);

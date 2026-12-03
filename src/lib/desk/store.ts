@@ -209,25 +209,45 @@ async function pullInbox() {
   const state = api();
   if (!state.data || !state.user) return;
   const incoming = await readIncoming(state.user).catch(() => null);
-  if (!incoming || !incoming.tasks.length && !incoming.notices.length) return;
+  if (!incoming || (!incoming.tasks.length && !incoming.notices.length && !incoming.removed.length)) return;
   const latest = api().data;
   const user = api().user;
   if (!latest || !user) return;
   const next = structuredClone(latest);
   if (!next.notices) next.notices = [];
+  if (!next.removedTasks) next.removedTasks = [];
   let changed = false;
-  const removed = new Set(next.removedTasks ?? []);
+  const removed = new Set(next.removedTasks);
+  const cutAt = new Map(incoming.removed.map((item) => [item.id, item.updatedAt]));
   for (const task of incoming.tasks) {
+    const cut = cutAt.get(task.id);
+    if (cut && cut >= task.updatedAt) continue;
     if (removed.has(task.id)) continue;
-    if (task.assigneeId !== user.id && task.doerId !== user.id && !seesTeamTask(task.assigneeId, user.role)) continue;
+    const visible = task.assigneeId === user.id || task.doerId === user.id || seesTeamTask(task.assigneeId, user.role);
     const mine = next.tasks.find((item) => item.id === task.id);
     if (!takeNewer(mine, task)) continue;
     if (mine) Object.assign(mine, task);
-    else next.tasks.unshift(task);
+    else if (visible) next.tasks.unshift(task);
+    else continue;
     changed = true;
   }
+  for (const item of incoming.removed) {
+    const mine = next.tasks.find((task) => task.id === item.id);
+    if (mine && mine.updatedAt > item.updatedAt) continue;
+    if (mine) {
+      next.tasks = next.tasks.filter((task) => task.id !== item.id);
+      next.notes = next.notes.filter((note) => note.taskId !== item.id);
+      changed = true;
+    }
+    if (!removed.has(item.id)) {
+      next.removedTasks.push(item.id);
+      next.removedTasks = next.removedTasks.slice(-400);
+      removed.add(item.id);
+      changed = true;
+    }
+  }
   for (const note of incoming.notes) {
-    if (next.notes.some((item) => item.id === note.id)) continue;
+    if (removed.has(note.taskId) || next.notes.some((item) => item.id === note.id)) continue;
     next.notes.push(note);
     changed = true;
   }
@@ -404,7 +424,7 @@ export const useDesk = create<State>((set, get) => {
           window.setInterval(() => {
             void pullPaths();
             void pullInbox();
-          }, 3 * 1000);
+          }, 1000);
           window.addEventListener("focus", () => {
             void api().checkRelease();
             void pullPaths();
@@ -492,6 +512,8 @@ export const useDesk = create<State>((set, get) => {
           return null;
         }
         const doerId = members.some((person) => person.id === partial.doerId) ? partial.doerId ?? "" : "";
+        const namedNow = doerId ? members.find((person) => person.id === doerId) : undefined;
+        const askDoer = Boolean(namedNow && user.role !== "manager");
         const id = crypto.randomUUID();
         const task: Task = {
           id,
@@ -500,7 +522,7 @@ export const useDesk = create<State>((set, get) => {
           client: partial.client ?? "",
           practice: partial.practice ?? "",
           priority: partial.priority || "normal",
-          status: "accepted",
+          status: askDoer ? "pending" : "accepted",
           date: partial.date ?? todayISO(),
           time: partial.time ?? "",
           ownerId: user.id,
@@ -525,13 +547,22 @@ export const useDesk = create<State>((set, get) => {
               id: crypto.randomUUID(),
               userId: named.id,
               taskId: id,
-              message: `${user.name} named you on “${task.title}”.`,
+              message: askDoer ? `${user.name} asked you to accept “${task.title}”.` : `${user.name} named you on “${task.title}”.`,
               at: now,
               read: false,
               kind: "desk",
             });
           }
-          log(data, user.id, named ? `${user.name} added “${task.title}” for ${label}. ${named.name} will do it.` : `${user.name} added “${task.title}” for ${label}.`, id);
+          log(
+            data,
+            user.id,
+            named
+              ? askDoer
+                ? `${user.name} added “${task.title}” for ${label} and asked ${named.name} to accept it.`
+                : `${user.name} added “${task.title}” for ${label}. ${named.name} will do it.`
+              : `${user.name} added “${task.title}” for ${label}.`,
+            id,
+          );
         });
         if (open) set({ editorId: id });
         lastCreated = [id];
@@ -592,17 +623,31 @@ export const useDesk = create<State>((set, get) => {
         const previous = task.doerId ?? "";
         Object.assign(task, patch, { updatedAt: new Date().toISOString() });
         const named = task.doerId && task.doerId !== previous ? data.users.find((person) => person.id === task.doerId) : undefined;
-        if (named && user && isAssignGroup(task.assigneeId)) {
-          data.notices.unshift({
-            id: crypto.randomUUID(),
-            userId: named.id,
-            taskId: id,
-            message: `${user.name} named you on “${task.title}”.`,
-            at: new Date().toISOString(),
-            read: false,
-            kind: "desk",
-          });
-          log(data, user.id, `${user.name} named ${named.name} on “${task.title}”.`, id);
+        if (user && isAssignGroup(task.assigneeId) && task.doerId !== previous) {
+          task.assignerId = user.id;
+          if (named) {
+            if (user.role === "manager") {
+              task.status = "accepted";
+              task.managerAssigned = true;
+            } else {
+              task.status = "pending";
+              task.managerAssigned = false;
+            }
+            data.notices.unshift({
+              id: crypto.randomUUID(),
+              userId: named.id,
+              taskId: id,
+              message: user.role === "manager" ? `${user.name} put “${task.title}” on your desk.` : `${user.name} asked you to accept “${task.title}”.`,
+              at: new Date().toISOString(),
+              read: false,
+              kind: "desk",
+            });
+            log(data, user.id, user.role === "manager" ? `${user.name} named ${named.name} on “${task.title}”.` : `${user.name} asked ${named.name} to accept “${task.title}”.`, id);
+          } else {
+            task.status = "accepted";
+            task.managerAssigned = false;
+            log(data, user.id, `${user.name} cleared the name on “${task.title}”.`, id);
+          }
         }
       });
       if (patch.doerId !== undefined) fanOut(id);
@@ -671,6 +716,7 @@ export const useDesk = create<State>((set, get) => {
         task.updatedAt = new Date().toISOString();
         log(data, user.id, `${user.name} moved “${task.title}” on.`, id);
       });
+      fanOut(id);
     },
     moveOn: (id) => {
       const task = get().data?.tasks.find((item) => item.id === id);
@@ -683,6 +729,7 @@ export const useDesk = create<State>((set, get) => {
       const user = get().user;
       if (!user) return;
       let toast = "";
+      let doneCopy = "";
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
@@ -692,9 +739,10 @@ export const useDesk = create<State>((set, get) => {
           const from = task.date || todayISO();
           const next = nextRepeatDate(from, repeat, todayISO(), taskWeekday(task));
           const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || taskWeekday(task) ? onWorkingDay(next) : next;
+          doneCopy = crypto.randomUUID();
           data.tasks.unshift({
             ...task,
-            id: crypto.randomUUID(),
+            id: doneCopy,
             status: "done",
             repeat: "once",
             date: from,
@@ -718,6 +766,7 @@ export const useDesk = create<State>((set, get) => {
       });
       if (toast) get().showToast(toast);
       fanOut(id);
+      if (doneCopy) fanOut(doneCopy);
     },
     acceptTask: (id) => {
       const user = get().user;
@@ -730,6 +779,7 @@ export const useDesk = create<State>((set, get) => {
         task.updatedAt = new Date().toISOString();
         log(data, user.id, `${user.name} accepted “${task.title}”.`, id);
       });
+      fanOut(id);
     },
     declineTask: (id, reason) => {
       const user = get().user;
@@ -737,13 +787,39 @@ export const useDesk = create<State>((set, get) => {
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
-        const backTo = task.assignerId;
         const note = reason.trim() || "No reason given.";
         task.returnNote = note;
-        task.assigneeId = backTo;
-        task.status = "accepted";
-        task.managerAssigned = false;
         task.updatedAt = new Date().toISOString();
+        if (task.assigneeId.startsWith("group:")) {
+          const backTo = task.assignerId;
+          task.doerId = "";
+          task.status = "accepted";
+          task.managerAssigned = false;
+          data.notices.unshift({
+            id: crypto.randomUUID(),
+            userId: backTo,
+            taskId: id,
+            message: `${user.name} declined “${task.title}”. It is still on the team list.`,
+            at: new Date().toISOString(),
+            read: false,
+            kind: "rejected",
+          });
+        } else {
+          const backTo = task.assignerId;
+          task.assigneeId = backTo;
+          task.doerId = "";
+          task.status = "accepted";
+          task.managerAssigned = false;
+          data.notices.unshift({
+            id: crypto.randomUUID(),
+            userId: backTo,
+            taskId: id,
+            message: `${user.name} rejected “${task.title}”. It is back on your desk.`,
+            at: new Date().toISOString(),
+            read: false,
+            kind: "rejected",
+          });
+        }
         data.notes.push({
           id: crypto.randomUUID(),
           taskId: id,
@@ -751,18 +827,9 @@ export const useDesk = create<State>((set, get) => {
           body: `Declined: ${note}`,
           createdAt: new Date().toISOString(),
         });
-        data.notices.unshift({
-          id: crypto.randomUUID(),
-          userId: backTo,
-          taskId: id,
-          message: `${user.name} rejected “${task.title}”. It is back on your desk.`,
-          at: new Date().toISOString(),
-          read: false,
-          kind: "rejected",
-        });
         log(data, user.id, `${user.name} rejected “${task.title}”.`, id);
       });
-      get().showToast("Sent back.");
+      get().showToast(get().data?.tasks.find((task) => task.id === id)?.assigneeId.startsWith("group:") ? "Left on the team list." : "Sent back.");
       fanOut(id);
     },
     dismissNotice: (id) => {
@@ -779,7 +846,7 @@ export const useDesk = create<State>((set, get) => {
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
-        if (user.role !== "manager" && task.ownerId !== user.id && task.assigneeId !== user.id) return;
+        if (user.role !== "manager" && task.ownerId !== user.id && task.assigneeId !== user.id && task.doerId !== user.id) return;
         removed = true;
         gone.push(...data.attachments.filter((item) => item.taskId === id).map((item) => item.id));
         if (!data.removedTasks) data.removedTasks = [];

@@ -194,7 +194,7 @@ export function TaskDrawer() {
                   <option key={person.id} value={person.id}>{person.name}</option>
                 ))}
               </select>
-              <span className="mt-2 block text-sm text-muted">Their name shows on Team tasks, and the task is also on their own list. Completing it clears both.</span>
+              <span className="mt-2 block text-sm text-muted">{user.role === "manager" ? "Their name shows on Team tasks, and the task is also on their own list. Completing it clears both." : "They are asked to accept or decline before it sits on their list."}</span>
             </label>
           ) : null}
           {task.returnNote ? <p className="rounded-md bg-paper px-3 py-2 text-sm text-navy">Returned: {task.returnNote}</p> : null}

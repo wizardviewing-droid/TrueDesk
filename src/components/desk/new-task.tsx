@@ -172,7 +172,7 @@ export function NewTaskDialog() {
                 <option key={person.id} value={person.id}>{person.name}</option>
               ))}
             </select>
-            <span className="mt-2 block text-sm text-muted">It stays on Team tasks, and it also goes on their own list. Their name shows on the team task.</span>
+            <span className="mt-2 block text-sm text-muted">{user.role === "manager" ? "It stays on Team tasks, and it also goes on their own list. Their name shows on the team task." : "They are asked to accept or decline. Until they accept, it stays on the team list."}</span>
           </label>
         ) : null}
         <label>
