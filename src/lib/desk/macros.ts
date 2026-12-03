@@ -30,20 +30,54 @@ function money(value: number): string {
 }
 
 const AX_FIELDS = ["Date", "Source reference", "Matter", "Type", "Narrative", "Amount", "Payee"];
+const AX_DATE = "dd/mm/yyyy";
+const AX_AMOUNT = "#,##0.00";
+
+function excelDate(value: string): number | null {
+  const iso = parseLooseDate(value);
+  if (!iso) return null;
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return (Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000;
+}
 
 export function axWorkbook(rows: Record<string, string>[]): Uint8Array {
   const filled = rows.filter((row) => AX_FIELDS.some((key) => String(row[key] ?? "").trim()));
   const total = filled.reduce((sum, row) => sum + num(String(row.Amount ?? "")), 0);
-  const aoa = [
-    ["", "", "", "", "", "", ""],
-    ["AX", "30-80-12", "16728868", "", "", "", ""],
-    ["", "", "", "", "", "", ""],
-    AX_FIELDS,
-    ...filled.map((row) => AX_FIELDS.map((key) => String(row[key] ?? ""))),
-    ["", "", "", "", "", money(total), ""],
-  ];
+  const sheet: XLSX.WorkSheet = {};
+  const put = (row: number, col: number, cell: XLSX.CellObject) => {
+    sheet[XLSX.utils.encode_cell({ r: row, c: col })] = cell;
+  };
+  const text = (row: number, col: number, value: string) => put(row, col, { t: "s", v: value });
+  const amount = (row: number, col: number, value: number) => put(row, col, { t: "n", v: value, z: AX_AMOUNT });
+  const dated = (row: number, col: number, value: string) => {
+    const serial = excelDate(value);
+    if (serial === null) {
+      text(row, col, value);
+      return;
+    }
+    put(row, col, { t: "n", v: serial, z: AX_DATE });
+  };
+  text(1, 0, "AX");
+  text(1, 1, "30-80-12");
+  text(1, 2, "16728868");
+  AX_FIELDS.forEach((field, col) => text(3, col, field));
+  filled.forEach((row, index) => {
+    const at = index + 4;
+    dated(at, 0, String(row.Date ?? ""));
+    text(at, 1, String(row["Source reference"] ?? ""));
+    text(at, 2, String(row.Matter ?? ""));
+    text(at, 3, String(row.Type ?? ""));
+    text(at, 4, String(row.Narrative ?? ""));
+    amount(at, 5, num(String(row.Amount ?? "")));
+    text(at, 6, String(row.Payee ?? ""));
+  });
+  const totalRow = filled.length + 4;
+  amount(totalRow, 5, total);
+  sheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totalRow, c: AX_FIELDS.length - 1 } });
+  sheet["!cols"] = [{ wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 24 }, { wch: 42 }, { wch: 14 }, { wch: 28 }];
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa), "AX");
+  XLSX.utils.book_append_sheet(book, sheet, "AX");
   const out = XLSX.write(book, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
   return new Uint8Array(out);
 }

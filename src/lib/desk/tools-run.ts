@@ -461,7 +461,7 @@ function mailtoHref(mail: MailDraft): string {
   return `mailto:${mailList(mail.to)}?${parts.join("&")}`;
 }
 
-export async function openOutlook(mail: MailDraft, file?: MailFile, username?: string) {
+export async function openOutlook(mail: MailDraft, file?: MailFile, username?: string, files?: string[]) {
   const payload = {
     to: mailList(mail.to),
     cc: mail.cc ? mailList(mail.cc) : "",
@@ -470,6 +470,7 @@ export async function openOutlook(mail: MailDraft, file?: MailFile, username?: s
     username: username ?? "",
     fileName: file?.name ?? "",
     fileBase64: file?.base64 ?? "",
+    files: files ?? [],
   };
   if (typeof window !== "undefined" && window.trueDesk) {
     await window.trueDesk.openOutlook(payload);

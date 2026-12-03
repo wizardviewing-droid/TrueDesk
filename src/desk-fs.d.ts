@@ -19,6 +19,7 @@ declare global {
       readSpreadsheets: (target: string) => Promise<{ name: string; base64: string }[]>;
       pickFile: () => Promise<string | null>;
       pickFolder?: () => Promise<string | null>;
+      saveSheet?: (payload: { name: string; base64: string }) => Promise<string>;
       lettersList?: (root: string) => Promise<{ name: string; path: string; year: string; month: string }[]>;
       lettersDir?: (folder: string) => Promise<{ name: string; path: string }[]>;
       lettersWrite?: (payload: { root: string; year?: string; month?: string; name?: string; filePath?: string; base64: string }) => Promise<string>;

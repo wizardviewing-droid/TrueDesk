@@ -7,12 +7,12 @@ import type { DeskTool } from "@/lib/desk/types";
 import { useDesk } from "@/lib/desk/store";
 
 type Mark = "" | "yes" | "no";
-type Line = { matter: string; sf: string; letter: Mark; bill: Mark; cc: string };
+type Line = { matter: string; sf: string; letter: Mark; bill: Mark; letterName: string; billName: string; cc: string };
 
 const BLANKS = 8;
 
 function emptyLine(): Line {
-  return { matter: "", sf: "", letter: "", bill: "", cc: "" };
+  return { matter: "", sf: "", letter: "", bill: "", letterName: "", billName: "", cc: "" };
 }
 
 function lookup(tool: DeskTool, id: string): string {
@@ -72,18 +72,21 @@ function sheetFrom(lines: Line[]): string[][] {
   ];
 }
 
-function MarkIcon({ found, label }: { found: Mark; label: string }) {
+function MarkIcon({ found, label, name }: { found: Mark; label: string; name: string }) {
   if (!found) return <span className="text-sm text-muted">—</span>;
   const yes = found === "yes";
   return (
-    <svg viewBox="0 0 32 32" className="mx-auto size-8" role="img" aria-label={yes ? `${label} found` : `No ${label.toLowerCase()}`}>
-      <circle cx="16" cy="16" r="14" fill={yes ? "#1f8a4c" : "#d64545"} />
-      {yes ? (
-        <path d="M8.5 16.5 13.2 21.2 23.5 10.8" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      ) : (
-        <path d="M11 11 21 21 M21 11 11 21" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-      )}
-    </svg>
+    <span className="grid justify-items-center gap-1">
+      <svg viewBox="0 0 32 32" className="size-8" role="img" aria-label={yes ? `${label} found` : `No ${label.toLowerCase()}`}>
+        <circle cx="16" cy="16" r="14" fill={yes ? "#1f8a4c" : "#d64545"} />
+        {yes ? (
+          <path d="M8.5 16.5 13.2 21.2 23.5 10.8" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        ) : (
+          <path d="M11 11 21 21 M21 11 11 21" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+        )}
+      </svg>
+      <span className="max-w-52 text-xs leading-4 text-muted">{yes ? name : "Not found"}</span>
+    </span>
   );
 }
 
@@ -137,6 +140,8 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
         sf: sfValue(String(row[1] ?? "")),
         letter: markOf(String(row[2] ?? "")),
         bill: markOf(String(row[3] ?? "")),
+        letterName: "",
+        billName: "",
         cc: "",
       }))
       .filter((line) => line.matter);
@@ -157,6 +162,8 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
           sf: chunk[1] ? sfValue(chunk[1]) : next[at].sf,
           letter: "",
           bill: "",
+          letterName: "",
+          billName: "",
         };
       });
       return next;
@@ -181,13 +188,18 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
     setNote("");
     try {
       const names = await fileNames();
+      const catalogue = names.map((item) => item.name);
       setLines((current) =>
         current.map((line) => {
           if (!line.matter.trim()) return line;
+          const letterName = letterFile(catalogue, line.matter.trim());
+          const billName = billFile(catalogue, line.matter.trim());
           return {
             ...line,
-            letter: letterFile(names.map((item) => item.name), line.matter.trim()) ? "yes" : "no",
-            bill: billFile(names.map((item) => item.name), line.matter.trim()) ? "yes" : "no",
+            letter: letterName ? "yes" : "no",
+            bill: billName ? "yes" : "no",
+            letterName,
+            billName,
           };
         }),
       );
@@ -258,36 +270,49 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
         }
       }
       const body = letterBody();
-      const made: Line[] = [];
-      for (let index = 0; index < filled.length; index += 1) {
-        const line = filled[index];
+      const catalogue = names.map((item) => item.name);
+      const made: Line[] = filled.map((line) => {
         const matter = line.matter.trim();
-        setBusy(`Opening ${index + 1} of ${filled.length}`);
-        const letterName = letterFile(names.map((item) => item.name), matter);
-        const billName = billFile(names.map((item) => item.name), matter);
-        const letter = names.find((item) => item.name === letterName)?.path ?? "";
-        const bill = names.find((item) => item.name === billName)?.path ?? "";
-        const cc = emails.get(matter.toLowerCase()) ?? "";
-        if (letter || bill) {
+        const letterName = letterFile(catalogue, matter);
+        const billName = billFile(catalogue, matter);
+        return {
+          ...line,
+          matter,
+          letter: letterName ? "yes" : "no",
+          bill: billName ? "yes" : "no",
+          letterName,
+          billName,
+          cc: emails.get(matter.toLowerCase()) ?? "",
+        };
+      });
+      setLines(pad(made));
+      const problems: string[] = [];
+      for (let index = 0; index < made.length; index += 1) {
+        const line = made[index];
+        const letter = names.find((item) => item.name === line.letterName)?.path ?? "";
+        const bill = names.find((item) => item.name === line.billName)?.path ?? "";
+        if (!letter && !bill) continue;
+        setBusy(`Opening ${index + 1} of ${made.length}`);
+        try {
           await api.openOutlook({
             to: LETTER_TO,
-            cc,
-            subject: `A1${matter}`,
+            cc: line.cc,
+            subject: `A1${line.matter}`,
             body,
             username: user?.username ?? "",
             fileName: "",
             fileBase64: "",
             files: [letter, bill].filter(Boolean),
           });
+        } catch (error) {
+          problems.push(error instanceof Error ? error.message : `The email for ${line.matter} could not be opened.`);
         }
-        made.push({ ...line, matter, letter: letter ? "yes" : "no", bill: bill ? "yes" : "no", cc });
       }
-      setLines(pad(made));
       setRan(true);
       if (selected && isSavedList(selected) && api.lettersWrite) {
         await api.lettersWrite({ root, filePath: selected, base64: bytesToBase64(listBytes(sheetFrom(made))) });
       }
-      setNote(emailPath ? "" : "No email list is set, so the messages have no CC address. Choose it in Settings.");
+      setNote(problems[0] || (emailPath ? "" : "No email list is set, so the messages have no CC address. Choose it in Settings."));
     } catch (error) {
       setNote(error instanceof Error ? error.message : "That list could not be run.");
     }
@@ -330,7 +355,7 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
                     className="h-11 w-full bg-transparent px-3 outline-none"
                     value={line.matter}
                     aria-label={`Matter number ${index + 1}`}
-                    onChange={(event) => edit(index, { matter: event.target.value, letter: "", bill: "" })}
+                    onChange={(event) => edit(index, { matter: event.target.value, letter: "", bill: "", letterName: "", billName: "" })}
                     onPaste={(event) => {
                       if (pasteMatters(index, event.clipboardData.getData("text"))) event.preventDefault();
                     }}
@@ -346,8 +371,8 @@ export function LettersDesk({ tool }: { tool: DeskTool }) {
                     onChange={(event) => edit(index, { sf: sfValue(event.target.value) })}
                   />
                 </td>
-                <td className="w-36 border border-line px-3 py-1 text-center"><MarkIcon found={line.letter} label="Letter" /></td>
-                <td className="w-36 border border-line px-3 py-1 text-center"><MarkIcon found={line.bill} label="Bill" /></td>
+                <td className="w-56 border border-line px-3 py-2 text-center"><MarkIcon found={line.letter} label="Letter" name={line.letterName} /></td>
+                <td className="w-56 border border-line px-3 py-2 text-center"><MarkIcon found={line.bill} label="Bill" name={line.billName} /></td>
               </tr>
             ))}
           </tbody>

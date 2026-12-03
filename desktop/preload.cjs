@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("trueDesk", {
   readSpreadsheets: (target) => ipcRenderer.invoke("read-spreadsheets", target),
   pickFile: () => ipcRenderer.invoke("pick-file"),
   pickFolder: (start) => ipcRenderer.invoke("pick-folder", start),
+  saveSheet: (payload) => ipcRenderer.invoke("save-sheet", payload),
   lettersList: (root) => ipcRenderer.invoke("letters-list", root),
   lettersDir: (folder) => ipcRenderer.invoke("letters-dir", folder),
   lettersWrite: (payload) => ipcRenderer.invoke("letters-write", payload),

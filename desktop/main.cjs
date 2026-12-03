@@ -97,6 +97,24 @@ ipcMain.handle("pick-folder", async (_event, start) => {
   return result.filePaths[0];
 });
 
+ipcMain.handle("save-sheet", async (_event, payload) => {
+  const parent = BrowserWindow.getFocusedWindow();
+  const suggested = typeof payload?.name === "string" ? path.basename(payload.name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 180) : "";
+  const result = await dialog.showSaveDialog(parent ?? undefined, {
+    title: "Save the Excel sheet",
+    defaultPath: suggested || "AX remittance.xlsx",
+    filters: [{ name: "Excel workbook", extensions: ["xlsx"] }],
+  });
+  if (result.canceled || !result.filePath) return "";
+  let filePath = result.filePath;
+  if (!/\.xlsx$/i.test(filePath)) filePath += ".xlsx";
+  const bytes = Buffer.from(String(payload?.base64 || ""), "base64");
+  if (!bytes.length) throw new Error("That workbook could not be saved.");
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.promises.writeFile(filePath, bytes);
+  return filePath;
+});
+
 function assertDeskPath(value) {
   if (typeof value !== "string") throw new Error("That path is not usable.");
   const trimmed = value.trim();
@@ -349,9 +367,10 @@ ipcMain.handle("open-outlook", async (_event, payload) => {
   if (payload.fileBase64 && payload.fileName) {
     const packed = String(payload.fileBase64);
     if (packed.length > 56_000_000) throw new Error("That file is too large to attach.");
-    const raw = path.basename(String(payload.fileName)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 120) || "attachment";
-    const dest = path.join(os.tmpdir(), "truedesk-mail", `${Date.now()}-${raw}`);
-    await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+    const raw = path.basename(String(payload.fileName)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 180) || "attachment.xlsx";
+    const dir = path.join(os.tmpdir(), "truedesk-mail", `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const dest = path.join(dir, raw);
+    await fs.promises.mkdir(dir, { recursive: true });
     await fs.promises.writeFile(dest, Buffer.from(packed, "base64"));
     files.push(dest);
   }
@@ -385,7 +404,8 @@ function sweepOldMailFiles() {
       const full = path.join(dir, name);
       try {
         const stat = fs.statSync(full);
-        if (stat.isFile() && stat.mtimeMs < cutoff) fs.rmSync(full, { force: true });
+        if (stat.mtimeMs >= cutoff) continue;
+        fs.rmSync(full, { recursive: true, force: true });
       } catch {
         /* A file still in use can stay. */
       }
@@ -394,10 +414,10 @@ function sweepOldMailFiles() {
 }
 
 function stageMailFile(source) {
-  const dir = path.join(os.tmpdir(), "truedesk-mail");
+  const dir = path.join(os.tmpdir(), "truedesk-mail", `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   fs.mkdirSync(dir, { recursive: true });
-  const base = path.basename(source).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 120) || "attachment";
-  const dest = path.join(dir, `${Date.now()}-${Math.random().toString(16).slice(2)}-${base}`);
+  const base = path.basename(source).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 180) || "attachment";
+  const dest = path.join(dir, base);
   fs.copyFileSync(source, dest);
   return dest;
 }
@@ -497,7 +517,7 @@ function openWithOutlookScript({ to, cc, subject, body, files }) {
   ].join("");
   const script = [
     "Option Explicit",
-    "Dim doc, outlook, mail, files, i, filePath, added, wanted, exe, shell, errText",
+    "Dim doc, outlook, mail, files, i, filePath, shown, added, wanted, exe, shell, errText",
     "If WScript.Arguments.Count < 1 Then",
     "  WScript.Echo \"The email could not be read.\"",
     "  WScript.Quit 1",
@@ -588,7 +608,8 @@ function openWithOutlookScript({ to, cc, subject, body, files }) {
     "      WScript.Quit 1",
     "    End If",
     "    On Error Resume Next",
-    "    mail.Attachments.Add filePath",
+    "    shown = CreateObject(\"Scripting.FileSystemObject\").GetFileName(filePath)",
+    "    mail.Attachments.Add filePath, 1, 1, shown",
     "    If Err.Number <> 0 Then",
     "      WScript.Echo \"The document could not be attached.\"",
     "      WScript.Quit 1",
@@ -601,6 +622,8 @@ function openWithOutlookScript({ to, cc, subject, body, files }) {
     "  WScript.Echo \"The document could not be attached.\"",
     "  WScript.Quit 1",
     "End If",
+    "mail.Subject = NodeText(\"subject\")",
+    "mail.Body = NodeText(\"body\")",
     "On Error Resume Next",
     "If added > 0 Then mail.Save",
     "Err.Clear",
@@ -647,15 +670,6 @@ function wrap64(bytes) {
 function openWithOutlookFile({ to, cc, subject, body, files }) {
   return findOutlookExe().then((exe) => {
     if (!exe) return false;
-    const message = [
-      to,
-      `subject=${subject.replace(/[\r\n&]/g, " ").slice(0, 200)}`,
-      `body=${body.replace(/[\r\n&]/g, " ").slice(0, 1200)}`,
-      cc ? `cc=${cc}` : "",
-    ].filter(Boolean).join("&");
-    const command = ["/c", "ipm.note", "/m", message, ...files.flatMap((file) => ["/a", file])];
-    const commandLength = command.reduce((sum, part) => sum + part.length + 1, exe.length);
-    if (commandLength < 7000) return spawnOutlook(exe, command);
     return spawnOutlook(exe, ["/eml", writeMailFile({ to, cc, subject, body, files })]);
   });
 }

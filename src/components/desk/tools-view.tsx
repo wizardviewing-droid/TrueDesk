@@ -5,7 +5,7 @@ import { MACRO_NEEDS } from "@/lib/desk/sources";
 import { useDesk } from "@/lib/desk/store";
 import { downloadBytes, bytesToBase64, openOutlook, resultWorkbook, runTool, XLSX_MIME, type MailDraft, type ToolResult } from "@/lib/desk/tools-run";
 import type { DeskTool } from "@/lib/desk/types";
-import { filesFromPath, pickFilePath, pickFolderPath } from "@/lib/desk/desktop";
+import { filesFromPath, pickFilePath, pickFolderPath, desktopApi } from "@/lib/desk/desktop";
 import { LettersDesk } from "@/components/desk/letters-view";
 import { TransfersDesk } from "@/components/desk/transfers-view";
 import { LETTER_PATHS } from "@/lib/desk/letters";
@@ -416,15 +416,23 @@ function AxRemittance({ result, onCancel }: { result: ToolResult; onCancel: () =
       setNote("There is no email for this remittance.");
       return;
     }
+    const api = desktopApi();
+    if (!api?.saveSheet) {
+      setNote("Saving the sheet works in the Windows app.");
+      return;
+    }
     setSending(true);
     setNote("");
     try {
       const name = result.filename || "AX remittance.xlsx";
-      await openOutlook(mail, { name, base64: bytesToBase64(axWorkbook(rows)) }, user?.username);
+      const saved = await api.saveSheet({ name, base64: bytesToBase64(axWorkbook(rows)) });
+      if (!saved) return;
+      await openOutlook(mail, undefined, user?.username, [saved]);
     } catch (error) {
       setNote(error instanceof Error ? error.message : "Outlook could not be opened.");
+    } finally {
+      setSending(false);
     }
-    setSending(false);
   }
 
   return (
@@ -464,7 +472,7 @@ function AxRemittance({ result, onCancel }: { result: ToolResult; onCancel: () =
           Add a row
         </button>
         <button type="button" className="btn btn-gold" disabled={sending} onClick={() => void done()}>
-          {sending ? "Opening Outlook…" : "Done"}
+          {sending ? "Saving…" : "Done"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
       </div>
