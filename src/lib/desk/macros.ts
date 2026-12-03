@@ -29,6 +29,25 @@ function money(value: number): string {
   return value.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+const AX_FIELDS = ["Date", "Source reference", "Matter", "Type", "Narrative", "Amount", "Payee"];
+
+export function axWorkbook(rows: Record<string, string>[]): Uint8Array {
+  const filled = rows.filter((row) => AX_FIELDS.some((key) => String(row[key] ?? "").trim()));
+  const total = filled.reduce((sum, row) => sum + num(String(row.Amount ?? "")), 0);
+  const aoa = [
+    ["", "", "", "", "", "", ""],
+    ["AX", "30-80-12", "16728868", "", "", "", ""],
+    ["", "", "", "", "", "", ""],
+    AX_FIELDS,
+    ...filled.map((row) => AX_FIELDS.map((key) => String(row[key] ?? ""))),
+    ["", "", "", "", "", money(total), ""],
+  ];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(aoa), "AX");
+  const out = XLSX.write(book, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  return new Uint8Array(out);
+}
+
 function stamp(date = new Date()): string {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${String(date.getDate()).padStart(2, "0")}-${months[date.getMonth()]}-${String(date.getFullYear()).slice(2)}`;

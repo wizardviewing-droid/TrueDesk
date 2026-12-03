@@ -650,7 +650,7 @@ export const useDesk = create<State>((set, get) => {
           }
         }
       });
-      if (patch.doerId !== undefined) fanOut(id);
+      if (patch.doerId !== undefined || get().data?.tasks.find((item) => item.id === id)?.assigneeId.startsWith("group:")) fanOut(id);
     },
     assignTask: (id, assigneeId) => {
       const user = get().user;
@@ -714,6 +714,28 @@ export const useDesk = create<State>((set, get) => {
         task.date = date;
         task.weekday = "";
         task.updatedAt = new Date().toISOString();
+        const personal = !task.assigneeId.startsWith("group:") && task.assigneeId !== user.id;
+        if (personal) {
+          task.assignerId = user.id;
+          if (user.role === "manager") {
+            if (task.status !== "done") task.status = "accepted";
+            task.managerAssigned = true;
+            task.returnNote = "";
+            if (!data.notices) data.notices = [];
+            data.notices.unshift({
+              id: crypto.randomUUID(),
+              userId: task.assigneeId,
+              taskId: task.id,
+              message: `${user.name} moved “${task.title}” to ${format(parseISODate(date), "d MMM yyyy")}.`,
+              at: new Date().toISOString(),
+              read: false,
+              kind: "desk",
+            });
+          } else if (task.status !== "done") {
+            task.status = "pending";
+            task.managerAssigned = false;
+          }
+        }
         log(data, user.id, `${user.name} moved “${task.title}” on.`, id);
       });
       fanOut(id);

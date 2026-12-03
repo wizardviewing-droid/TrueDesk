@@ -72,10 +72,15 @@ function createWindow() {
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("mailto:")) {
-      void shell.openExternal(url);
+      void openMailto(url);
       return { action: "deny" };
     }
     return { action: "allow" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith("mailto:")) return;
+    event.preventDefault();
+    void openMailto(url);
   });
   void window.loadURL(openingPage());
   return window;
@@ -357,10 +362,7 @@ ipcMain.handle("open-outlook", async (_event, payload) => {
   try {
     await outlookMessage({ to, cc, subject, body, files });
   } catch (error) {
-    if (files.length) throw error instanceof Error ? error : new Error("Outlook could not attach the documents.");
-    const parts = [`subject=${encodeURIComponent(subject)}`, `body=${encodeURIComponent(body)}`];
-    if (cc) parts.unshift(`cc=${encodeURIComponent(cc)}`);
-    await shell.openExternal(`mailto:${to}?${parts.join("&")}`);
+    throw error instanceof Error ? error : new Error("Outlook could not be opened.");
   }
 });
 
@@ -393,9 +395,21 @@ function outlookMessage({ to, cc, subject, body, files }) {
     const scriptPath = path.join(os.tmpdir(), `true-desk-mail-${id}.ps1`);
     const script = [
       "$ErrorActionPreference = 'Stop'",
+      "function Start-DeskOutlook {",
+      "  $exe = $null",
+      "  foreach ($key in @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE', 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE')) {",
+      "    try {",
+      "      $found = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).'(default)'",
+      "      if ($found -and (Test-Path -LiteralPath $found)) { $exe = $found; break }",
+      "    } catch {}",
+      "  }",
+      "  if (-not $exe) { throw 'Outlook is not installed.' }",
+      "  Start-Process -FilePath $exe | Out-Null",
+      "  Start-Sleep -Seconds 2",
+      "}",
       "$json = [System.IO.File]::ReadAllText($env:TD_JOB)",
       "$job = $json | ConvertFrom-Json",
-      "$outlook = New-Object -ComObject Outlook.Application",
+      "try { $outlook = New-Object -ComObject Outlook.Application } catch { Start-DeskOutlook; $outlook = New-Object -ComObject Outlook.Application }",
       "$mail = $outlook.CreateItem(0)",
       "$mail.To = [string]$job.to",
       "if ($job.cc) { $mail.CC = [string]$job.cc }",
@@ -443,6 +457,22 @@ function outlookMessage({ to, cc, subject, body, files }) {
       else reject(new Error((errorText.trim() || "Outlook could not open the message with the documents attached.").slice(0, 500)));
     });
   });
+}
+
+function openMailto(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  return outlookMessage({
+    to: decodeURIComponent(parsed.pathname || ""),
+    cc: parsed.searchParams.get("cc") || "",
+    subject: parsed.searchParams.get("subject") || "",
+    body: parsed.searchParams.get("body") || "",
+    files: [],
+  }).catch(() => {});
 }
 
 ipcMain.handle("open-file", async (_event, username, name, base64) => {

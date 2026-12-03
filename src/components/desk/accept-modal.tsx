@@ -20,7 +20,7 @@ export function AcceptModal() {
   const pending = data && user ? data.tasks.filter((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)) : [];
   const waiting = pending.filter((task) => !snoozed.includes(task.id));
   const current = waiting[0];
-  const signature = waiting.map((task) => task.id).join("|");
+  const signature = waiting.map((task) => `${task.id}:${task.updatedAt}`).join("|");
 
   useEffect(() => {
     if (!signature) return;

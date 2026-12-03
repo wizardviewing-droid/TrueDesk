@@ -11,6 +11,7 @@ import { TransfersDesk } from "@/components/desk/transfers-view";
 import { LETTER_PATHS } from "@/lib/desk/letters";
 import { TRANSFER_PATHS } from "@/lib/desk/transfers";
 import { sourceFolderFiles } from "@/lib/desk/storage";
+import { axWorkbook } from "@/lib/desk/macros";
 
 export function ToolsView() {
   const data = useDesk((s) => s.data);
@@ -184,10 +185,13 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
   const [dropKey, setDropKey] = useState(0);
   const macro = tool.kind === "ax" || tool.kind === "infotrack" || tool.kind === "kindertons";
   const needs = tool.kind === "ax" || tool.kind === "infotrack" || tool.kind === "kindertons" ? MACRO_NEEDS[tool.kind] : [];
-  const several = tool.kind === "bundle" || tool.kind === "kindertons" || tool.kind === "ax";
+  const several = tool.kind === "bundle" || tool.kind === "kindertons";
   const canSample = !macro && tool.kind !== "bundle" && tool.kind !== "custom";
+  const ax = tool.kind === "ax";
 
-  async function run(sample: boolean) {
+  async function run(sample: boolean, chosen?: File[]) {
+    const picked = chosen ?? files;
+    if (chosen) setFiles(chosen);
     setBusy(true);
     const references =
       macro && !sample
@@ -202,9 +206,17 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
             )
           ).flat()
         : [];
-    const output = await runTool(tool, sample ? [] : files, sample ? undefined : { accident, dob, name: client }, references);
+    const output = await runTool(tool, sample ? [] : picked, sample ? undefined : { accident, dob, name: client }, references);
     setResult(output);
     setBusy(false);
+  }
+
+  function takeFiles(list: File[]) {
+    if (ax && list.length) {
+      void run(false, list);
+      return;
+    }
+    setFiles(list);
   }
 
   function finish() {
@@ -308,6 +320,7 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
         ) : null}
         {tool.kind === "letters" ? null : (
         <>
+        {ax ? null : (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-gold" disabled={busy || (macro && !files.length)} onClick={() => void run(false)}>
             {busy ? "Working…" : files.length || accident ? "Run and build workbook" : macro ? "Drop a file first" : "Run the sample"}
@@ -317,6 +330,8 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
           ) : null}
           <button type="button" className="btn btn-ghost" onClick={finish}>Clear</button>
         </div>
+        )}
+        {ax && result ? null : (
         <label
           data-tool-drop
           className={cx(
@@ -332,18 +347,22 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
             event.preventDefault();
             event.stopPropagation();
             setHot(false);
-            setFiles([...event.dataTransfer.files]);
+            takeFiles([...event.dataTransfer.files]);
           }}
         >
           <span className="mx-auto grid size-14 place-items-center rounded-full bg-navy text-gold shadow-sm">
             <Upload className="size-6" aria-hidden="true" />
           </span>
           <span className="mt-2 block font-medium">
-            {files.length
+            {busy && ax
+              ? "Building the remittance…"
+              : files.length
               ? files.map((file) => file.name).join(", ")
               : tool.kind === "kindertons"
                 ? "Drop the posting enquiry. The case list is read from the path in settings."
-                : macro
+                : ax
+                  ? "Select the posting enquiry"
+                  : macro
                   ? "Drop the spreadsheet"
                   : "Drop a spreadsheet, or browse"}
           </span>
@@ -352,23 +371,105 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
             className="sr-only"
             type="file"
             multiple={several}
-            onChange={(event) => setFiles([...(event.target.files ?? [])])}
+            onChange={(event) => takeFiles([...(event.target.files ?? [])])}
           />
         </label>
+        )}
         <p className="text-sm text-muted">
-          {tool.kind === "ax"
-            ? "Source references come from the AX case list path in settings. Open in Outlook attaches the remittance. Drop or browse if you want a different file."
+          {ax
+            ? "Choose the posting enquiry. The remittance opens so you can change a reference or add a row, then Done opens it in Outlook."
             : tool.kind === "infotrack"
               ? "You get the ledger, the nominal sheet and the filtered ledger."
               : tool.kind === "kindertons"
                 ? "The case list and handler addresses come from the paths in settings. Open in Outlook attaches the workbook. Drop or browse to use a different file."
                 : "The desk writes a finished workbook you can download."}
         </p>
-        {result ? <ResultCard result={result} name={tool.name} onComplete={finish} /> : null}
+        {result && ax ? <AxRemittance result={result} onCancel={finish} /> : result ? <ResultCard result={result} name={tool.name} onComplete={finish} /> : null}
         </>
         )}
       </div>
     </section>
+  );
+}
+
+const AX_FIELDS = ["Date", "Source reference", "Matter", "Type", "Narrative", "Amount", "Payee"];
+
+function AxRemittance({ result, onCancel }: { result: ToolResult; onCancel: () => void }) {
+  const user = useDesk((s) => s.user);
+  const [rows, setRows] = useState(() =>
+    (result.sheets[0]?.rows ?? []).map((row) => {
+      const next: Record<string, string> = {};
+      for (const field of AX_FIELDS) next[field] = String(row[field] ?? "");
+      return next;
+    }),
+  );
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const mail = result.emails?.[0];
+
+  function setCell(index: number, field: string, value: string) {
+    setRows((current) => current.map((row, at) => (at === index ? { ...row, [field]: value } : row)));
+  }
+
+  async function done() {
+    if (!mail) {
+      setNote("There is no email for this remittance.");
+      return;
+    }
+    setSending(true);
+    setNote("");
+    try {
+      const name = result.filename || "AX remittance.xlsx";
+      await openOutlook(mail, { name, base64: bytesToBase64(axWorkbook(rows)) }, user?.username);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Outlook could not be opened.");
+    }
+    setSending(false);
+  }
+
+  return (
+    <div className="grid gap-3">
+      <p className="font-semibold text-navy">{result.summary}</p>
+      {result.warnings.map((warning) => (
+        <p key={warning} className="text-sm text-muted">{warning}</p>
+      ))}
+      <div className="overflow-auto rounded-md border border-line">
+        <table className="w-full min-w-[52rem] text-left text-sm">
+          <thead>
+            <tr>
+              {AX_FIELDS.map((field) => (
+                <th key={field} className="border-b border-line px-2 py-2 font-semibold text-muted">{field}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index}>
+                {AX_FIELDS.map((field) => (
+                  <td key={field} className="border-b border-line p-1">
+                    <input className="input h-9 min-h-9 px-2" value={row[field] ?? ""} onChange={(event) => setCell(index, field, event.target.value)} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => setRows((current) => [...current, Object.fromEntries(AX_FIELDS.map((field) => [field, ""]))])}
+        >
+          Add a row
+        </button>
+        <button type="button" className="btn btn-gold" disabled={sending} onClick={() => void done()}>
+          {sending ? "Opening Outlook…" : "Done"}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+      </div>
+      {note ? <p className="text-sm text-muted">{note}</p> : null}
+    </div>
   );
 }
 
