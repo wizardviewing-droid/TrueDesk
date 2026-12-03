@@ -78,7 +78,7 @@ export function buildWorkbook(data: DeskData): Uint8Array {
     wb,
     "Users",
     data.users.map((user) => ({ ...user })),
-    ["id", "username", "name", "role", "team", "job"],
+    ["id", "username", "name", "role", "team", "job", "updatedAt"],
   );
   addSheet(
     wb,
@@ -168,6 +168,7 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
         role,
         team: text(row.team),
         job: text(row.job),
+        updatedAt: text(row.updatedAt),
       };
     })
     .filter((user) => user.id && user.username);

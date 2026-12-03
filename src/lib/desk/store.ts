@@ -189,10 +189,15 @@ async function pullShared(force = false): Promise<number> {
   const work = shared ? adoptIncoming(next, shared) : false;
   const fromFile = tools ? applySharedPaths(next, tools) : false;
   const fromProfiles = await adoptProfileFolders(next);
+  const signedIn = api().user;
+  const fresh = signedIn ? next.users.find((item) => item.id === signedIn.id) : undefined;
   const added = next.users.length - latest.users.length;
   if (!paths && !work && !fromFile && fromProfiles === 0) return Math.max(0, added);
   rememberTasks(next);
-  useDesk.setState({ data: next });
+  useDesk.setState({
+    data: next,
+    user: fresh && signedIn ? { ...signedIn, name: fresh.name, role: fresh.role, team: fresh.team, job: fresh.job } : signedIn,
+  });
   if (added > 0) void enqueue("auto");
   return Math.max(0, added);
 }
@@ -976,8 +981,14 @@ export const useDesk = create<State>((set, get) => {
         if (!person || person.role === role) return;
         person.role = role;
         person.team = roleLabel(role);
+        person.updatedAt = new Date().toISOString();
         log(data, actor.id, `${actor.name} set ${person.name} as ${roleLabel(role).toLowerCase()}.`);
       });
+      const signedIn = get().user;
+      const person = get().data?.users.find((item) => item.id === id);
+      if (signedIn && person && signedIn.id === person.id) {
+        useDesk.setState({ user: { ...signedIn, role: person.role, team: person.team } });
+      }
     },
     addUser: async (input) => {
       const actor = get().user;

@@ -71,11 +71,12 @@ function adoptUsers(local: DeskData, shared: DeskData): boolean {
       changed = true;
       continue;
     }
-    if (mine.name !== user.name || mine.role !== user.role || mine.team !== user.team || mine.job !== user.job) {
+    if ((user.updatedAt || "") > (mine.updatedAt || "")) {
       mine.name = user.name;
       mine.role = user.role;
       mine.team = user.team;
       mine.job = user.job;
+      mine.updatedAt = user.updatedAt;
       changed = true;
     }
   }
@@ -96,12 +97,15 @@ function userFromProfile(json: string): { user: User; wrap: Wrap } | null {
       role?: string;
       team?: string;
       job?: string;
+      updatedAt?: string;
+      savedAt?: string;
       wrap?: Wrap;
     };
     const username = value.username?.trim().toLowerCase() ?? "";
     if (!value.id || !value.name?.trim() || !value.wrap?.salt || !value.wrap.iv || !value.wrap.wrapped) return null;
     if (usernameError(username)) return null;
     const role: Role = value.role === "manager" || value.role === "office" || value.role === "client" ? value.role : "user";
+    const updatedAt = value.updatedAt || value.savedAt || "";
     return {
       user: {
         id: value.id,
@@ -110,6 +114,7 @@ function userFromProfile(json: string): { user: User; wrap: Wrap } | null {
         role,
         team: value.team?.trim() || roleLabel(role),
         job: value.job?.trim() || "Accounts",
+        updatedAt,
       },
       wrap: value.wrap,
     };
@@ -132,9 +137,20 @@ export async function adoptProfileFolders(local: DeskData): Promise<number> {
     if (!parsed) continue;
     keepWrap(parsed.user.username, parsed.wrap);
     const mine = local.users.find((item) => item.id === parsed.user.id || item.username === parsed.user.username);
-    if (mine) continue;
-    local.users.push(parsed.user);
-    added += 1;
+    if (!mine) {
+      local.users.push(parsed.user);
+      added += 1;
+      continue;
+    }
+    const profileAt = parsed.user.updatedAt || "";
+    if (profileAt && profileAt > (mine.updatedAt || "") && (mine.role !== parsed.user.role || mine.team !== parsed.user.team || mine.name !== parsed.user.name || mine.job !== parsed.user.job)) {
+      mine.name = parsed.user.name;
+      mine.role = parsed.user.role;
+      mine.team = parsed.user.team;
+      mine.job = parsed.user.job;
+      mine.updatedAt = profileAt;
+      added += 1;
+    }
   }
   return added;
 }
@@ -305,6 +321,7 @@ async function writeProfiles(data: DeskData): Promise<string | null> {
       role: user.role,
       team: user.team,
       job: user.job,
+      updatedAt: user.updatedAt || "",
       wrap,
       savedAt: new Date().toISOString(),
     });
@@ -432,6 +449,7 @@ export async function registerAccount(input: {
     role,
     team: roleLabel(role),
     job: input.job.trim() || "Accounts",
+    updatedAt: new Date().toISOString(),
   };
   data.users.push(user);
   data.activity.unshift({
@@ -474,6 +492,7 @@ export async function addColleague(input: {
     role,
     team: roleLabel(role),
     job: input.job.trim() || "Accounts",
+    updatedAt: new Date().toISOString(),
   };
   const data: DeskData = {
     ...input.data,

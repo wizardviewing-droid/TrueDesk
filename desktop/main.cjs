@@ -343,102 +343,283 @@ ipcMain.handle("open-outlook", async (_event, payload) => {
   const files = [];
   if (Array.isArray(payload.files)) {
     for (const item of payload.files) {
-      if (typeof item === "string" && item.trim() && item.length < 1024) files.push(item.trim());
+      if (typeof item === "string" && item.trim() && item.length < 2000) files.push(item.trim());
     }
   }
   if (payload.fileBase64 && payload.fileName) {
-    const username = String(payload.username || "");
-    const folder = username && USERNAME.test(username) && !RESERVED.has(username)
-      ? path.join(userFolder(APPLICATION, username), "opened")
-      : path.join(os.tmpdir(), "truedesk-opened");
-    await fs.promises.mkdir(folder, { recursive: true });
-    const raw = path.basename(String(payload.fileName)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 180);
-    const filePath = path.join(folder, raw || "attachment");
     const packed = String(payload.fileBase64);
     if (packed.length > 56_000_000) throw new Error("That file is too large to attach.");
-    await fs.promises.writeFile(filePath, Buffer.from(packed, "base64"));
-    files.push(filePath);
+    const raw = path.basename(String(payload.fileName)).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 120) || "attachment";
+    const dest = path.join(os.tmpdir(), "truedesk-mail", `${Date.now()}-${raw}`);
+    await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+    await fs.promises.writeFile(dest, Buffer.from(packed, "base64"));
+    files.push(dest);
   }
-  try {
-    await outlookMessage({ to, cc, subject, body, files });
-  } catch (error) {
-    throw error instanceof Error ? error : new Error("Outlook could not be opened.");
+  const staged = [];
+  for (const item of files) {
+    try {
+      const stat = await fs.promises.stat(item);
+      if (!stat.isFile()) continue;
+      staged.push(await stageMailFile(item));
+    } catch {
+      /* A path that cannot be copied is not attached. */
+    }
   }
+  const wanted = (Array.isArray(payload.files) && payload.files.some((item) => typeof item === "string" && item.trim())) || Boolean(payload.fileBase64);
+  if (wanted && !staged.length) throw new Error("The document could not be attached.");
+  await outlookMessage({ to, cc, subject, body, files: staged });
 });
 
 function sweepOldMailFiles() {
-  const dir = os.tmpdir();
-  let names = [];
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return;
-  }
   const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
-  for (const name of names) {
-    if (!name.startsWith("td-") && !name.startsWith("true-desk-mail-")) continue;
-    const full = path.join(dir, name);
+  for (const dir of [os.tmpdir(), path.join(os.tmpdir(), "truedesk-mail")]) {
+    let names = [];
     try {
-      const stat = fs.statSync(full);
-      if (stat.isFile() && stat.mtimeMs < cutoff) fs.rmSync(full, { force: true });
+      names = fs.readdirSync(dir);
     } catch {
-      /* A file still in use can stay. */
+      continue;
+    }
+    for (const name of names) {
+      if (!name.startsWith("td-") && !name.startsWith("true-desk-mail-") && dir.endsWith("truedesk-mail") === false) continue;
+      if (dir.endsWith("truedesk-mail") === false && !name.startsWith("td-") && !name.startsWith("true-desk-mail-")) continue;
+      const full = path.join(dir, name);
+      try {
+        const stat = fs.statSync(full);
+        if (stat.isFile() && stat.mtimeMs < cutoff) fs.rmSync(full, { force: true });
+      } catch {
+        /* A file still in use can stay. */
+      }
     }
   }
 }
 
+function stageMailFile(source) {
+  const dir = path.join(os.tmpdir(), "truedesk-mail");
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(source).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim().slice(0, 120) || "attachment";
+  const dest = path.join(dir, `${Date.now()}-${Math.random().toString(16).slice(2)}-${base}`);
+  fs.copyFileSync(source, dest);
+  return dest;
+}
+
+function systemTool(name) {
+  const root = process.env.SystemRoot || "C:\\Windows";
+  const native = path.join(root, "Sysnative", name);
+  if (fs.existsSync(native)) return native;
+  return path.join(root, "System32", name);
+}
+
+let outlookExeCache = "";
+
+function findOutlookExe() {
+  if (outlookExeCache) return Promise.resolve(outlookExeCache);
+  const program = process.env.ProgramFiles || "C:\\Program Files";
+  const program86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+  const candidates = [
+    path.join(program, "Microsoft Office", "root", "Office16", "OUTLOOK.EXE"),
+    path.join(program86, "Microsoft Office", "root", "Office16", "OUTLOOK.EXE"),
+    path.join(program, "Microsoft Office", "Office16", "OUTLOOK.EXE"),
+    path.join(program86, "Microsoft Office", "Office16", "OUTLOOK.EXE"),
+    path.join(program, "Microsoft Office", "root", "Office15", "OUTLOOK.EXE"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        outlookExeCache = candidate;
+        return Promise.resolve(candidate);
+      }
+    } catch {
+      /* The next location is tried. */
+    }
+  }
+  const script = [
+    "$keys = @(",
+    "  'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE',",
+    "  'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE'",
+    ")",
+    "foreach ($key in $keys) {",
+    "  try {",
+    "    $found = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).'(default)'",
+    "    if ($found -and (Test-Path -LiteralPath $found)) { Write-Output $found; exit 0 }",
+    "  } catch {}",
+    "}",
+    "exit 1",
+  ].join("\r\n");
+  return new Promise((resolve) => {
+    const child = spawn(path.join(path.dirname(systemTool("cscript.exe")), "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true });
+    let out = "";
+    child.stdout?.on("data", (chunk) => {
+      out += String(chunk);
+    });
+    child.on("error", () => resolve(""));
+    child.on("exit", (code) => {
+      const found = out.trim().split(/\r?\n/).filter(Boolean).pop() || "";
+      if (code === 0 && found) outlookExeCache = found;
+      resolve(code === 0 ? found : "");
+    });
+  });
+}
+
+function xmlEscape(value) {
+  return String(value).replace(/&/g, "&").replace(/</g, "<").replace(/>/g, ">");
+}
+
+function mailProblem(text) {
+  const line = String(text || "").trim().split(/\r?\n/).filter(Boolean).pop() || "";
+  if (/missing document|could not be attached/i.test(line)) return "The document could not be attached.";
+  if (/not installed/i.test(line)) return "Outlook is not installed.";
+  return "";
+}
+
 function outlookMessage({ to, cc, subject, body, files }) {
+  sweepOldMailFiles();
+  return openWithOutlookScript({ to, cc, subject, body, files }).catch(async (error) => {
+    const problem = mailProblem(error instanceof Error ? error.message : "");
+    if (problem) throw new Error(problem);
+    const opened = await openWithOutlookFile({ to, cc, subject, body, files });
+    if (!opened) throw new Error("Outlook could not be opened.");
+  });
+}
+
+function openWithOutlookScript({ to, cc, subject, body, files }) {
+  const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const jobPath = path.join(os.tmpdir(), `true-desk-mail-${id}.xml`);
+  const scriptPath = path.join(os.tmpdir(), `true-desk-mail-${id}.vbs`);
+  const xml = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<mail>",
+    `<to>${xmlEscape(to)}</to>`,
+    `<cc>${xmlEscape(cc)}</cc>`,
+    `<subject>${xmlEscape(subject)}</subject>`,
+    `<body>${xmlEscape(body)}</body>`,
+    ...files.map((file) => `<file>${xmlEscape(file)}</file>`),
+    "</mail>",
+  ].join("");
+  const script = [
+    "Option Explicit",
+    "Dim doc, outlook, mail, files, i, filePath, added, wanted, exe, shell, errText",
+    "If WScript.Arguments.Count < 1 Then",
+    "  WScript.Echo \"The email could not be read.\"",
+    "  WScript.Quit 1",
+    "End If",
+    "On Error Resume Next",
+    "Set doc = CreateObject(\"MSXML2.DOMDocument.6.0\")",
+    "If Err.Number <> 0 Or doc Is Nothing Then",
+    "  Err.Clear",
+    "  Set doc = CreateObject(\"MSXML2.DOMDocument\")",
+    "End If",
+    "On Error GoTo 0",
+    "If doc Is Nothing Then",
+    "  WScript.Echo \"The email could not be read.\"",
+    "  WScript.Quit 1",
+    "End If",
+    "doc.async = False",
+    "doc.setProperty \"ProhibitDTD\", True",
+    "If Not doc.load(WScript.Arguments(0)) Then",
+    "  WScript.Echo \"The email could not be read.\"",
+    "  WScript.Quit 1",
+    "End If",
+    "Function NodeText(tag)",
+    "  Dim nodes",
+    "  Set nodes = doc.getElementsByTagName(tag)",
+    "  If nodes.length = 0 Then",
+    "    NodeText = \"\"",
+    "  Else",
+    "    NodeText = nodes.item(0).text",
+    "  End If",
+    "End Function",
+    "Function OutlookExe()",
+    "  Dim keys, k, found",
+    "  OutlookExe = \"\"",
+    "  Set shell = CreateObject(\"WScript.Shell\")",
+    "  keys = Array(\"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE\\\", \"HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE\\\")",
+    "  For Each k In keys",
+    "    On Error Resume Next",
+    "    found = shell.RegRead(k)",
+    "    On Error GoTo 0",
+    "    If Len(found) > 0 Then",
+    "      OutlookExe = found",
+    "      Exit Function",
+    "    End If",
+    "  Next",
+    "End Function",
+    "On Error Resume Next",
+    "Set outlook = CreateObject(\"Outlook.Application\")",
+    "If Err.Number <> 0 Or outlook Is Nothing Then",
+    "  Err.Clear",
+    "  exe = OutlookExe()",
+    "  If Len(exe) = 0 Then",
+    "    WScript.Echo \"Outlook is not installed.\"",
+    "    WScript.Quit 1",
+    "  End If",
+    "  Set shell = CreateObject(\"WScript.Shell\")",
+    "  shell.Run \"\"\"\" & exe & \"\"\"\", 1, False",
+    "  WScript.Sleep 2500",
+    "  Set outlook = CreateObject(\"Outlook.Application\")",
+    "End If",
+    "If Err.Number <> 0 Or outlook Is Nothing Then",
+    "  errText = Err.Description",
+    "  If Len(errText) = 0 Then errText = \"Outlook could not be opened.\"",
+    "  WScript.Echo errText",
+    "  WScript.Quit 1",
+    "End If",
+    "Err.Clear",
+    "Set mail = outlook.CreateItem(0)",
+    "If Err.Number <> 0 Then",
+    "  errText = Err.Description",
+    "  If Len(errText) = 0 Then errText = \"Outlook could not be opened.\"",
+    "  WScript.Echo errText",
+    "  WScript.Quit 1",
+    "End If",
+    "On Error GoTo 0",
+    "mail.To = NodeText(\"to\")",
+    "If Len(NodeText(\"cc\")) > 0 Then mail.CC = NodeText(\"cc\")",
+    "mail.Subject = NodeText(\"subject\")",
+    "mail.Body = NodeText(\"body\")",
+    "Set files = doc.getElementsByTagName(\"file\")",
+    "wanted = 0",
+    "added = 0",
+    "For i = 0 To files.length - 1",
+    "  filePath = Trim(files.item(i).text)",
+    "  If Len(filePath) > 0 Then",
+    "    wanted = wanted + 1",
+    "    If Not CreateObject(\"Scripting.FileSystemObject\").FileExists(filePath) Then",
+    "      WScript.Echo \"Missing document: \" & filePath",
+    "      WScript.Quit 1",
+    "    End If",
+    "    On Error Resume Next",
+    "    mail.Attachments.Add filePath",
+    "    If Err.Number <> 0 Then",
+    "      WScript.Echo \"The document could not be attached.\"",
+    "      WScript.Quit 1",
+    "    End If",
+    "    On Error GoTo 0",
+    "    added = added + 1",
+    "  End If",
+    "Next",
+    "If wanted > 0 And added <> wanted Then",
+    "  WScript.Echo \"The document could not be attached.\"",
+    "  WScript.Quit 1",
+    "End If",
+    "On Error Resume Next",
+    "If added > 0 Then mail.Save",
+    "Err.Clear",
+    "mail.Display",
+    "If Err.Number <> 0 Then",
+    "  errText = Err.Description",
+    "  If Len(errText) = 0 Then errText = \"Outlook could not be opened.\"",
+    "  WScript.Echo errText",
+    "  WScript.Quit 1",
+    "End If",
+    "WScript.Quit 0",
+  ].join("\r\n");
+  fs.writeFileSync(jobPath, xml, "utf8");
+  fs.writeFileSync(scriptPath, script, "ascii");
   return new Promise((resolve, reject) => {
-    sweepOldMailFiles();
-    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const jobPath = path.join(os.tmpdir(), `true-desk-mail-${id}.json`);
-    const scriptPath = path.join(os.tmpdir(), `true-desk-mail-${id}.ps1`);
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      "function Start-DeskOutlook {",
-      "  $exe = $null",
-      "  foreach ($key in @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE', 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\OUTLOOK.EXE')) {",
-      "    try {",
-      "      $found = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).'(default)'",
-      "      if ($found -and (Test-Path -LiteralPath $found)) { $exe = $found; break }",
-      "    } catch {}",
-      "  }",
-      "  if (-not $exe) { throw 'Outlook is not installed.' }",
-      "  Start-Process -FilePath $exe | Out-Null",
-      "  Start-Sleep -Seconds 2",
-      "}",
-      "$json = [System.IO.File]::ReadAllText($env:TD_JOB)",
-      "$job = $json | ConvertFrom-Json",
-      "try { $outlook = New-Object -ComObject Outlook.Application } catch { Start-DeskOutlook; $outlook = New-Object -ComObject Outlook.Application }",
-      "$mail = $outlook.CreateItem(0)",
-      "$mail.To = [string]$job.to",
-      "if ($job.cc) { $mail.CC = [string]$job.cc }",
-      "$mail.Subject = [string]$job.subject",
-      "$mail.Body = [string]$job.body",
-      "$added = 0",
-      "$wanted = 0",
-      "foreach ($src in @($job.files)) {",
-      "  $path = [string]$src",
-      "  if ([string]::IsNullOrWhiteSpace($path)) { continue }",
-      "  $wanted += 1",
-      "  if (-not (Test-Path -LiteralPath $path)) { throw \"Missing document: $path\" }",
-      "  $name = [System.IO.Path]::GetFileName($path)",
-      "  $safe = [regex]::Replace($name, '[<>:\"/\\\\|?*]', '_')",
-      "  $dest = Join-Path $env:TEMP ('td-' + [guid]::NewGuid().ToString('n') + '-' + $safe)",
-      "  [System.IO.File]::Copy($path, $dest, $true)",
-      "  $null = $mail.Attachments.Add($dest)",
-      "  $added += 1",
-      "}",
-      "if ($wanted -gt 0 -and $added -ne $wanted) { throw 'A document could not be attached.' }",
-      "if ($added -gt 0) { $mail.Save() }",
-      "$mail.Display()",
-    ].join("\r\n");
-    fs.writeFileSync(jobPath, `\uFEFF${JSON.stringify({ to, cc, subject, body, files })}`, "utf8");
-    fs.writeFileSync(scriptPath, script, "utf8");
     let errorText = "";
-    const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath], {
-      env: { ...process.env, TD_JOB: jobPath },
-      windowsHide: true,
+    const child = spawn(systemTool("cscript.exe"), ["//Nologo", scriptPath, jobPath], { windowsHide: true });
+    child.stdout?.on("data", (chunk) => {
+      errorText += String(chunk);
     });
     child.stderr?.on("data", (chunk) => {
       errorText += String(chunk);
@@ -454,8 +635,72 @@ function outlookMessage({ to, cc, subject, body, files }) {
     child.on("exit", (code) => {
       finish();
       if (code === 0) resolve();
-      else reject(new Error((errorText.trim() || "Outlook could not open the message with the documents attached.").slice(0, 500)));
+      else reject(new Error((errorText.trim() || "Outlook could not be opened.").slice(0, 500)));
     });
+  });
+}
+
+function wrap64(bytes) {
+  return Buffer.from(bytes).toString("base64").replace(/(.{76})/g, "$1\r\n");
+}
+
+function openWithOutlookFile({ to, cc, subject, body, files }) {
+  return findOutlookExe().then((exe) => {
+    if (!exe) return false;
+    const message = [
+      to,
+      `subject=${subject.replace(/[\r\n&]/g, " ").slice(0, 200)}`,
+      `body=${body.replace(/[\r\n&]/g, " ").slice(0, 1200)}`,
+      cc ? `cc=${cc}` : "",
+    ].filter(Boolean).join("&");
+    const command = ["/c", "ipm.note", "/m", message, ...files.flatMap((file) => ["/a", file])];
+    const commandLength = command.reduce((sum, part) => sum + part.length + 1, exe.length);
+    if (commandLength < 7000) return spawnOutlook(exe, command);
+    return spawnOutlook(exe, ["/eml", writeMailFile({ to, cc, subject, body, files })]);
+  });
+}
+
+function writeMailFile({ to, cc, subject, body, files }) {
+  const boundary = `truedesk${Date.now()}`;
+  const parts = [
+    `To: ${to}`,
+    ...(cc ? [`Cc: ${cc}`] : []),
+    `Subject: ${subject.replace(/[\r\n]+/g, " ")}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "X-Unsent: 1",
+    "",
+    `--${boundary}`,
+    "Content-Type: text/plain; charset=\"utf-8\"",
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrap64(Buffer.from(body || "", "utf8")),
+    "",
+  ];
+  for (const file of files) {
+    const name = path.basename(file).replace(/[\r\n"]/g, "");
+    parts.push(
+      `--${boundary}`,
+      "Content-Type: application/octet-stream",
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${name}"`,
+      "",
+      wrap64(fs.readFileSync(file)),
+      "",
+    );
+  }
+  parts.push(`--${boundary}--`, "");
+  const dest = path.join(os.tmpdir(), `true-desk-mail-${Date.now()}.eml`);
+  fs.writeFileSync(dest, parts.join("\r\n"));
+  return dest;
+}
+
+function spawnOutlook(exe, args) {
+  return new Promise((resolve) => {
+    const child = spawn(exe, args, { detached: true, stdio: "ignore" });
+    child.on("error", () => resolve(false));
+    child.unref();
+    resolve(true);
   });
 }
 
@@ -500,20 +745,7 @@ async function writeOpened(username, name, base64) {
 }
 
 function outlookOpenItem(filePath) {
-  return new Promise((resolve) => {
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      "$outlook = New-Object -ComObject Outlook.Application",
-      "$item = $outlook.Session.OpenSharedItem($env:TD_FILE)",
-      "$item.Display()",
-    ].join("; ");
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-      env: { ...process.env, TD_FILE: filePath },
-      windowsHide: true,
-    });
-    child.on("error", () => resolve(false));
-    child.on("exit", (code) => resolve(code === 0));
-  });
+  return findOutlookExe().then((exe) => (exe ? spawnOutlook(exe, ["/f", filePath]) : false));
 }
 
 ipcMain.handle("read-spreadsheets", async (_event, target) => {

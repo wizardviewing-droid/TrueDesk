@@ -46,6 +46,7 @@ export type User = {
   role: Role;
   team: string;
   job: string;
+  updatedAt?: string;
 };
 
 export type Task = {
