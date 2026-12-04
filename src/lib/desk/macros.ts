@@ -136,6 +136,29 @@ function at(row: string[], index: number): string {
   return index >= 0 ? row[index] ?? "" : "";
 }
 
+function paymentLines(rows: Grid, matter: number, date: number, type: number, narrative: number, amount: number, payee: number): Grid {
+  const kept = rows.filter((row) => {
+    const words = [matter, date, type, narrative, payee, amount].map((index) => at(row, index)).join(" ");
+    if (/\btotals?\b/i.test(words)) return false;
+    const bare = !at(row, matter).trim() && !at(row, narrative).trim() && !at(row, type).trim() && !at(row, payee).trim();
+    if (bare && at(row, amount).trim()) return false;
+    return Boolean(at(row, matter).trim() || at(row, amount).trim() || at(row, narrative).trim());
+  });
+  const next = kept.slice();
+  while (next.length > 1) {
+    const last = next[next.length - 1];
+    const lastAmount = num(at(last, amount));
+    const rest = next.slice(0, -1).reduce((sum, row) => sum + num(at(row, amount)), 0);
+    const labelled = !at(last, matter).trim() && !at(last, narrative).trim();
+    if (labelled && lastAmount && Math.abs(lastAmount - rest) < 0.005) {
+      next.pop();
+      continue;
+    }
+    break;
+  }
+  return next;
+}
+
 type CaseHit = { client: string; source: string; ref: string; earner: string };
 
 function caseBook(sheets: Sheet[]): Map<string, CaseHit> | null {
@@ -237,13 +260,12 @@ export async function runAx(files: File[], references: File[] = []): Promise<Too
   const usedLive = Boolean(liveCases);
   let missed = 0;
   let total = 0;
-  const body = found.rows
-    .filter((row) => at(row, matter) || at(row, amount))
+  const body = paymentLines(found.rows, matter, date, type, narrative, amount, payee)
     .map((row) => {
       const key = at(row, matter);
-      const known = Object.prototype.hasOwnProperty.call(cases, key);
+      const known = key ? Object.prototype.hasOwnProperty.call(cases, key) : false;
       const ref = known ? cases[key] : "";
-      if (!known) missed += 1;
+      if (key && !known) missed += 1;
       const value = num(at(row, amount));
       total += value;
       return [at(row, date), ref ?? "", key, at(row, type), at(row, narrative), money(value), at(row, payee)];

@@ -406,6 +406,10 @@ function AxRemittance({ result, onCancel }: { result: ToolResult; onCancel: () =
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const mail = result.emails?.[0];
+  const total = rows.reduce((sum, row) => {
+    const amount = Number(String(row.Amount ?? "").replace(/[£,\s]/g, ""));
+    return sum + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
 
   function setCell(index: number, field: string, value: string) {
     setRows((current) => current.map((row, at) => (at === index ? { ...row, [field]: value } : row)));
@@ -463,6 +467,9 @@ function AxRemittance({ result, onCancel }: { result: ToolResult; onCancel: () =
           </tbody>
         </table>
       </div>
+      <p className="font-semibold text-navy">
+        Total {total.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+      </p>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
