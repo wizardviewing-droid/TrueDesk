@@ -70,6 +70,7 @@ type State = {
   editorId: string | null;
   viewingId: string | null;
   toolId: string | null;
+  pins: string[];
   phase: SavePhase;
   savedAt: string | null;
   saveMessage: string;
@@ -152,6 +153,23 @@ type State = {
   downloadVault: () => Promise<void>;
   reset: () => Promise<void>;
 };
+
+function pinStore(username: string): string {
+  return `truedesk-pins:${username.trim().toLowerCase()}`;
+}
+
+function loadPins(username: string): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(pinStore(username)) || "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePins(username: string, pins: string[]) {
+  localStorage.setItem(pinStore(username), JSON.stringify(pins));
+}
 
 let api: () => State = () => {
   throw new Error("Desk store is not ready.");
@@ -375,6 +393,7 @@ export const useDesk = create<State>((set, get) => {
     editorId: null,
     viewingId: null,
     toolId: "tool-ax",
+    pins: [],
     phase: "saved",
     savedAt: null,
     saveMessage: "Both copies match.",
@@ -447,7 +466,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       const tools = await readSharedTools();
       if (tools) applySharedPaths(data, tools);
-      set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
+      set({ user: result.user, data, view: "today", editorId: null, pins: loadPins(result.user.username), phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
       void pullInbox();
@@ -461,7 +480,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       const tools = await readSharedTools();
       if (tools) applySharedPaths(data, tools);
-      set({ user: result.user, data, view: "today", editorId: null, phase: "saved" });
+      set({ user: result.user, data, view: "today", editorId: null, pins: loadPins(result.user.username), phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
       void pullInbox();
@@ -472,7 +491,7 @@ export const useDesk = create<State>((set, get) => {
     signOut: async () => {
       await enqueue("manual");
       signOutVault();
-      set({ user: null, data: null, editorId: null, toast: null });
+      set({ user: null, data: null, editorId: null, pins: [], toast: null });
     },
     saveNow: async () => {
       await enqueue("manual");
@@ -1015,6 +1034,10 @@ export const useDesk = create<State>((set, get) => {
       const next = structuredClone(data);
       const now = new Date().toISOString();
       next.users = next.users.filter((item) => item.id !== id);
+      next.removedUsers = [
+        ...(next.removedUsers ?? []).filter((item) => item.id !== person.id),
+        { id: person.id, username: person.username },
+      ];
       for (const task of next.tasks) {
         if (task.assigneeId === id) {
           task.assigneeId = actor.id;
@@ -1052,10 +1075,11 @@ export const useDesk = create<State>((set, get) => {
       return null;
     },
     togglePin: (id) => {
-      edit((data) => {
-        const tool = data.tools.find((item) => item.id === id);
-        if (tool) tool.pinned = !tool.pinned;
-      });
+      const user = get().user;
+      if (!user) return;
+      const pins = get().pins.includes(id) ? get().pins.filter((item) => item !== id) : [...get().pins, id];
+      savePins(user.username, pins);
+      set({ pins });
     },
     addCustomTool: (input) => {
       const user = get().user;
@@ -1065,7 +1089,7 @@ export const useDesk = create<State>((set, get) => {
         name: input.name.trim(),
         description: input.description.trim() || "A desk tool saved from the library.",
         kind: "custom",
-        pinned: true,
+        pinned: false,
         config: {
           mode: input.mode,
           column: input.column.trim(),
@@ -1077,7 +1101,9 @@ export const useDesk = create<State>((set, get) => {
         data.tools.push(tool);
         log(data, user.id, `${user.name} added the ${tool.name} tool.`);
       });
-      set({ toolId: tool.id, view: "tools" });
+      const pins = [...get().pins, tool.id];
+      savePins(user.username, pins);
+      set({ toolId: tool.id, view: "tools", pins });
     },
     removeTool: (id) => {
       const user = get().user;
@@ -1137,7 +1163,7 @@ export const useDesk = create<State>((set, get) => {
     },
     reset: async () => {
       await resetPilot();
-      set({ user: null, data: null, editorId: null, phase: "saved", links: { application: false, backup: false } });
+      set({ user: null, data: null, editorId: null, pins: [], phase: "saved", links: { application: false, backup: false } });
     },
   };
 });

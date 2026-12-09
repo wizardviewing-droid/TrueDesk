@@ -148,6 +148,7 @@ export function buildWorkbook(data: DeskData): Uint8Array {
       { key: "product", value: "True Desk" },
       { key: "firm", value: "True Solicitors LLP" },
       { key: "savedAt", value: new Date().toISOString() },
+      { key: "removedUsers", value: JSON.stringify(data.removedUsers ?? []) },
     ],
     ["key", "value"],
   );
@@ -284,5 +285,20 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
     }))
     .filter((item) => item.id && item.userId && item.message);
 
-  return { users, tasks, notes, attachments, tools, activity, notices };
+  let removedUsers: { id: string; username: string }[] = [];
+  const meta = sheetRows(wb, "Meta").find((row) => text(row.key) === "removedUsers");
+  try {
+    const parsed = JSON.parse(text(meta?.value) || "[]") as { id?: string; username?: string }[];
+    if (Array.isArray(parsed)) {
+      removedUsers = parsed
+        .map((item) => ({ id: text(item?.id), username: text(item?.username).toLowerCase() }))
+        .filter((item) => item.id && item.username);
+    }
+  } catch {
+    removedUsers = [];
+  }
+  const gone = new Set(removedUsers.map((item) => item.id));
+  const liveUsers = users.filter((user) => !gone.has(user.id));
+
+  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, removedUsers };
 }

@@ -48,6 +48,7 @@ function saveLabel(phase: SavePhase, savedAt: string | null): string {
 }
 
 export function Shell() {
+  const pins = useDesk((s) => s.pins);
   const user = useDesk((s) => s.user);
   const data = useDesk((s) => s.data);
   const view = useDesk((s) => s.view);
@@ -92,9 +93,9 @@ export function Shell() {
   const attention = data.tasks.filter(
     (task) => (task.assigneeId === user.id || task.doerId === user.id) && task.status !== "done" && task.status !== "pending" && task.date && task.date <= today,
   ).length;
-  const pending = data.tasks.filter((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)).length;
+  const pending = data.tasks.filter((task) => task.assigneeId === user.id && task.status === "pending").length;
   const unread = (data.notices ?? []).filter((notice) => notice.userId === user.id && !notice.read);
-  const pinned = data.tools.filter((tool) => tool.pinned);
+  const pinned = data.tools.filter((tool) => pins.includes(tool.id));
 
   return (
     <div

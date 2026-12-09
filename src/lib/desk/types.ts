@@ -140,6 +140,7 @@ export type DeskData = {
   activity: Activity[];
   notices: Notice[];
   removedTasks?: string[];
+  removedUsers?: { id: string; username: string }[];
 };
 
 export function statusLabel(status: TaskStatus): string {

@@ -60,11 +60,30 @@ export function rememberTasks(data: DeskData) {
   knownTaskIds = new Set(data.tasks.map((task) => task.id));
 }
 
-/** Pull tasks, notes and notices saved by someone else. A task missing locally is left out only if this desk already knew about it and removed it. */
+/** Pull tasks, notes and notices saved by someone else. A deleted profile stays deleted. */
+function removedIds(data: DeskData): Set<string> {
+  return new Set((data.removedUsers ?? []).map((item) => item.id));
+}
+
+function buryUsers(local: DeskData, extra: { id: string; username: string }[] = []): boolean {
+  const byId = new Map((local.removedUsers ?? []).map((item) => [item.id, item]));
+  for (const item of extra) {
+    if (item?.id && item.username) byId.set(item.id, { id: item.id, username: item.username });
+  }
+  const removed = [...byId.values()];
+  const gone = new Set(removed.map((item) => item.id));
+  const before = local.users.length;
+  local.users = local.users.filter((user) => user?.id && !gone.has(user.id));
+  const changed = local.users.length !== before || removed.length !== (local.removedUsers?.length ?? 0);
+  local.removedUsers = removed;
+  return changed;
+}
+
 function adoptUsers(local: DeskData, shared: DeskData): boolean {
-  let changed = false;
+  let changed = buryUsers(local, shared.removedUsers ?? []);
+  const gone = removedIds(local);
   for (const user of shared.users ?? []) {
-    if (!user?.id || !user.username) continue;
+    if (!user?.id || !user.username || gone.has(user.id)) continue;
     const mine = local.users.find((item) => item.id === user.id || item.username === user.username);
     if (!mine) {
       local.users.push(structuredClone(user));
@@ -132,9 +151,14 @@ export async function adoptProfileFolders(local: DeskData): Promise<number> {
     return 0;
   }
   let added = 0;
+  const gone = removedIds(local);
   for (const json of files) {
     const parsed = userFromProfile(json);
     if (!parsed) continue;
+    if (gone.has(parsed.user.id)) {
+      await deskDisk().deleteProfile(parsed.user.username).catch(() => {});
+      continue;
+    }
     keepWrap(parsed.user.username, parsed.wrap);
     const mine = local.users.find((item) => item.id === parsed.user.id || item.username === parsed.user.username);
     if (!mine) {
@@ -222,7 +246,17 @@ export async function readSharedDesk(): Promise<DeskData | null> {
     const envelope = await collect();
     if (!envelope) return null;
     session = { ...session, wraps: { ...envelope.wraps, ...session.wraps } };
-    return await decryptData(session.master, envelope);
+    const data = await decryptData(session.master, envelope);
+    const taken = new Set(data.users.map((user) => user.username));
+    const wraps = { ...session.wraps };
+    let dropped = false;
+    for (const item of data.removedUsers ?? []) {
+      if (!item.username || taken.has(item.username) || !wraps[item.username]) continue;
+      delete wraps[item.username];
+      dropped = true;
+    }
+    if (dropped) session = { ...session, wraps };
+    return data;
   } catch {
     return null;
   }

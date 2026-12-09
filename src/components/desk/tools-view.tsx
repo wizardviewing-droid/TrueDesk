@@ -17,6 +17,7 @@ export function ToolsView() {
   const data = useDesk((s) => s.data);
   const toolId = useDesk((s) => s.toolId);
   const setTool = useDesk((s) => s.setTool);
+  const pins = useDesk((s) => s.pins);
   const togglePin = useDesk((s) => s.togglePin);
   const removeTool = useDesk((s) => s.removeTool);
   const user = useDesk((s) => s.user);
@@ -38,7 +39,7 @@ export function ToolsView() {
                   <span className={cx("size-2.5 shrink-0 rounded-full", toolLook(item.kind).chip)} aria-hidden="true" />
                   <span className="truncate font-medium">{item.name}</span>
                 </span>
-                <span className="pl-4 text-sm text-muted">{item.pinned ? "On the menu" : "In the library"}</span>
+                <span className="pl-4 text-sm text-muted">{pins.includes(item.id) ? "On your menu" : "In the library"}</span>
               </button>
               <button type="button" className="btn btn-quiet mr-2 min-w-11 px-3" aria-label={`Settings for ${item.name}`} onClick={() => setSettingsFor(item.id)}>
                 <Settings className="size-4" aria-hidden="true" />
@@ -47,7 +48,7 @@ export function ToolsView() {
           ))}
         </ul>
       </aside>
-      <Runner key={tool.id} tool={tool} onPin={() => togglePin(tool.id)} onSettings={() => setSettingsFor(tool.id)} />
+      <Runner key={tool.id} tool={tool} pinned={pins.includes(tool.id)} onPin={() => togglePin(tool.id)} onSettings={() => setSettingsFor(tool.id)} />
       {settingsTool ? (
         <ToolSettings
           tool={settingsTool}
@@ -173,7 +174,7 @@ function toolLook(kind: string): { wash: string; ink: string; chip: string; eyeb
   return { wash: "from-[#eef6ff] via-[#f6f1ff] to-[#fff6dc]", ink: "text-navy", chip: "bg-[#d9ebff]", eyebrow: "Desk tool" };
 }
 
-function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void; onSettings: () => void }) {
+function Runner({ tool, pinned, onPin, onSettings }: { tool: DeskTool; pinned: boolean; onPin: () => void; onSettings: () => void }) {
   const user = useDesk((s) => s.user);
   const [files, setFiles] = useState<File[]>([]);
   const [accident, setAccident] = useState("");
@@ -245,7 +246,7 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
             </button>
             <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onPin}>
               <Pin className="size-4" aria-hidden="true" />
-              {tool.pinned ? "Unpin" : "Pin to menu"}
+              {pinned ? "Unpin" : "Pin to my menu"}
             </button>
           </div>
         </div>
@@ -270,7 +271,7 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
             </button>
             <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onPin}>
               <Pin className="size-4" aria-hidden="true" />
-              {tool.pinned ? "Unpin" : "Pin to menu"}
+              {pinned ? "Unpin" : "Pin to my menu"}
             </button>
           </div>
         </div>
@@ -296,7 +297,7 @@ function Runner({ tool, onPin, onSettings }: { tool: DeskTool; onPin: () => void
           </button>
           <button type="button" className="btn bg-card text-navy shadow-sm" onClick={onPin}>
             <Pin className="size-4" aria-hidden="true" />
-            {tool.pinned ? "Unpin" : "Pin to menu"}
+            {pinned ? "Unpin" : "Pin to my menu"}
           </button>
         </div>
       </div>
