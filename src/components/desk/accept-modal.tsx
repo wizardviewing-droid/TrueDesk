@@ -17,7 +17,7 @@ export function AcceptModal() {
   const [reason, setReason] = useState("");
   const [declining, setDeclining] = useState(false);
 
-  const pending = data && user ? data.tasks.filter((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)) : [];
+  const pending = data && user ? data.tasks.filter((task) => task.status === "pending" && task.assigneeId === user.id) : [];
   const waiting = pending.filter((task) => !snoozed.includes(task.id));
   const current = waiting[0];
   const signature = waiting.map((task) => `${task.id}:${task.updatedAt}`).join("|");
@@ -134,7 +134,7 @@ export function DeskAlert() {
   const dismissNotice = useDesk((s) => s.dismissNotice);
   const openTask = useDesk((s) => s.openTask);
   const notice = data && user ? (data.notices ?? []).find((item) => item.userId === user.id && !item.read) : undefined;
-  const pending = data && user ? data.tasks.some((task) => task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)) : false;
+  const pending = data && user ? data.tasks.some((task) => task.status === "pending" && task.assigneeId === user.id) : false;
 
   useEffect(() => {
     if (!notice || pending) return;

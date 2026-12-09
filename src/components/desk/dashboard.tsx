@@ -3,7 +3,7 @@ import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, Cli
 import { useEffect, useRef, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
-import { occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
+import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk/dates";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, onMyDesk, scheduleLabel, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type Task } from "@/lib/desk/types";
 
@@ -39,10 +39,10 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const openTask = useDesk((s) => s.openTask);
   const openViewer = useDesk((s) => s.openViewer);
   const acceptTask = useDesk((s) => s.acceptTask);
-  const declineTask = useDesk((s) => s.declineTask);
   const setView = useDesk((s) => s.setView);
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
+  const [teamDay, setTeamDay] = useState("");
   if (!data || !user) return null;
 
   const today = todayISO();
@@ -57,12 +57,19 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
     byWhen,
     true,
   );
-  const pending = data.tasks.filter((task) => visible(task) && task.status === "pending" && (task.assigneeId === user.id || task.doerId === user.id)).sort(byWhen);
+  const pending = data.tasks.filter((task) => visible(task) && task.assigneeId === user.id && task.status === "pending").sort(byWhen);
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const yourTitle = lens === "done" ? "Today's completed tasks" : lens === "overdue" ? "Your overdue tasks" : lens === "open" ? "Today's outstanding tasks" : "Your tasks – today";
-  const teamTitle = lens === "done" ? "Team completed today" : lens === "overdue" ? "Team overdue" : lens === "open" ? "Today's team tasks" : "Team tasks";
-  const teamShown = lens === "done" ? team.done : lens === "overdue" ? team.overdue : lens === "open" ? team.todayOpen : [...team.live, ...team.done];
+  const teamOpen = team.live;
+  const onDay = (task: Task, day: string) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), day, taskWeekday(task));
+  const tomorrow = addDays(today, 1);
+  const teamToday = teamOpen.filter((task) => onDay(task, today));
+  const teamTomorrow = teamOpen.filter((task) => onDay(task, tomorrow) && !onDay(task, today));
+  const picked = teamDay && teamDay !== today && teamDay !== tomorrow ? teamDay : "";
+  const teamPicked = picked ? teamOpen.filter((task) => onDay(task, picked)) : [];
+  const placed = new Set([...team.overdue, ...teamToday, ...teamTomorrow, ...teamPicked].map((task) => task.id));
+  const teamLater = teamOpen.filter((task) => !placed.has(task.id));
   const teamNote = user.role === "client"
     ? "Client team and All users only."
     : user.role === "office"
@@ -120,7 +127,6 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
                   <span className="text-sm text-muted">{task.time ? `${task.time} · ` : ""}{scheduleLabel(task)}</span>
                 </button>
                 <button type="button" className="btn btn-gold" onClick={() => acceptTask(task.id)}>Accept</button>
-                <button type="button" className="btn btn-ghost" onClick={() => declineTask(task.id, "")}>Decline</button>
                 {data.attachments.filter((file) => file.taskId === task.id).map((file) => (
                   <button key={file.id} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-md bg-paper px-2 text-left text-sm font-medium" onClick={() => openViewer(file.id)}>
                     <Paperclip className="size-3.5" aria-hidden="true" />
@@ -137,7 +143,30 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       {board === "mine" ? (
         <TaskPanel title={yourTitle} tasks={mine.tasks} today={today} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "Nothing completed today." : "Nothing on your desk."} onOpen={openTask} onFile={openViewer} />
       ) : (
-        <TaskPanel title={teamTitle} note={teamNote} tasks={teamShown} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "No finished team work." : "Nothing on the team desk."} onOpen={openTask} onFile={openViewer} />
+        <div className="grid gap-6">
+          <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+            <div>
+              <h2 className="text-2xl font-semibold text-navy">Team tasks</h2>
+              <p className="text-sm text-muted">{teamNote}</p>
+            </div>
+            <label className="grid gap-1 text-sm font-semibold text-navy">
+              Show a day
+              <input className="input h-9 w-auto" type="date" value={teamDay} onChange={(event) => setTeamDay(event.target.value)} />
+            </label>
+          </div>
+          {team.overdue.length ? (
+            <TaskPanel title="Overdue team tasks" tasks={team.overdue} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="No overdue team tasks." onOpen={openTask} onFile={openViewer} />
+          ) : null}
+          <TaskPanel title="Today's team tasks" tasks={teamToday} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing for the team today." onOpen={openTask} onFile={openViewer} />
+          <TaskPanel title="Tomorrow" tasks={teamTomorrow} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing for the team tomorrow." onOpen={openTask} onFile={openViewer} />
+          {picked ? (
+            <TaskPanel title={format(parseISODate(picked), "EEE d MMM")} tasks={teamPicked} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing on that day." onOpen={openTask} onFile={openViewer} />
+          ) : null}
+          {teamLater.length ? (
+            <TaskPanel title="Later" tasks={teamLater} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing later." onOpen={openTask} onFile={openViewer} />
+          ) : null}
+          <TaskPanel title="Completed today" tasks={team.done} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="No finished team work today." onOpen={openTask} onFile={openViewer} />
+        </div>
       )}
     </div>
   );

@@ -192,6 +192,18 @@ function enqueue(reason: "auto" | "manual" | "checkpoint" | "close"): Promise<vo
   return run;
 }
 
+function settleTeamTasks(data: DeskData): boolean {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const task of data.tasks) {
+    if (!task.assigneeId.startsWith("group:") || task.status !== "pending") continue;
+    task.status = "accepted";
+    task.updatedAt = now;
+    changed = true;
+  }
+  return changed;
+}
+
 async function pullShared(force = false): Promise<number> {
   const state = api();
   if (!state.data || !state.user) return 0;
@@ -207,16 +219,17 @@ async function pullShared(force = false): Promise<number> {
   const work = shared ? adoptIncoming(next, shared) : false;
   const fromFile = tools ? applySharedPaths(next, tools) : false;
   const fromProfiles = await adoptProfileFolders(next);
+  const settled = settleTeamTasks(next);
   const signedIn = api().user;
   const fresh = signedIn ? next.users.find((item) => item.id === signedIn.id) : undefined;
   const added = next.users.length - latest.users.length;
-  if (!paths && !work && !fromFile && fromProfiles === 0) return Math.max(0, added);
+  if (!paths && !work && !fromFile && fromProfiles === 0 && !settled) return Math.max(0, added);
   rememberTasks(next);
   useDesk.setState({
     data: next,
     user: fresh && signedIn ? { ...signedIn, name: fresh.name, role: fresh.role, team: fresh.team, job: fresh.job } : signedIn,
   });
-  if (added > 0) void enqueue("auto");
+  if (added > 0 || settled) void enqueue("auto");
   return Math.max(0, added);
 }
 
@@ -416,6 +429,7 @@ export const useDesk = create<State>((set, get) => {
         if (data) {
           const tools = await readSharedTools();
           if (tools) applySharedPaths(data, tools);
+      if (settleTeamTasks(data)) void enqueue("auto");
         }
         set({
           booted: true,
@@ -466,6 +480,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       const tools = await readSharedTools();
       if (tools) applySharedPaths(data, tools);
+      if (settleTeamTasks(data)) void enqueue("auto");
       set({ user: result.user, data, view: "today", editorId: null, pins: loadPins(result.user.username), phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
@@ -480,6 +495,7 @@ export const useDesk = create<State>((set, get) => {
       const data = withStandardTools(result.data);
       const tools = await readSharedTools();
       if (tools) applySharedPaths(data, tools);
+      if (settleTeamTasks(data)) void enqueue("auto");
       set({ user: result.user, data, view: "today", editorId: null, pins: loadPins(result.user.username), phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
@@ -536,8 +552,6 @@ export const useDesk = create<State>((set, get) => {
           return null;
         }
         const doerId = members.some((person) => person.id === partial.doerId) ? partial.doerId ?? "" : "";
-        const namedNow = doerId ? members.find((person) => person.id === doerId) : undefined;
-        const askDoer = Boolean(namedNow && user.role !== "manager");
         const id = crypto.randomUUID();
         const task: Task = {
           id,
@@ -546,7 +560,7 @@ export const useDesk = create<State>((set, get) => {
           client: partial.client ?? "",
           practice: partial.practice ?? "",
           priority: partial.priority || "normal",
-          status: askDoer ? "pending" : "accepted",
+          status: "accepted",
           date: partial.date ?? todayISO(),
           time: partial.time ?? "",
           ownerId: user.id,
@@ -571,7 +585,7 @@ export const useDesk = create<State>((set, get) => {
               id: crypto.randomUUID(),
               userId: named.id,
               taskId: id,
-              message: askDoer ? `${user.name} asked you to accept “${task.title}”.` : `${user.name} named you on “${task.title}”.`,
+              message: `${user.name} named you on “${task.title}”.`,
               at: now,
               read: false,
               kind: "desk",
@@ -581,9 +595,7 @@ export const useDesk = create<State>((set, get) => {
             data,
             user.id,
             named
-              ? askDoer
-                ? `${user.name} added “${task.title}” for ${label} and asked ${named.name} to accept it.`
-                : `${user.name} added “${task.title}” for ${label}. ${named.name} will do it.`
+              ? `${user.name} added “${task.title}” for ${label}. ${named.name} will do it.`
               : `${user.name} added “${task.title}” for ${label}.`,
             id,
           );
@@ -650,23 +662,18 @@ export const useDesk = create<State>((set, get) => {
         if (user && isAssignGroup(task.assigneeId) && task.doerId !== previous) {
           task.assignerId = user.id;
           if (named) {
-            if (user.role === "manager") {
-              task.status = "accepted";
-              task.managerAssigned = true;
-            } else {
-              task.status = "pending";
-              task.managerAssigned = false;
-            }
+            task.status = "accepted";
+            task.managerAssigned = user.role === "manager";
             data.notices.unshift({
               id: crypto.randomUUID(),
               userId: named.id,
               taskId: id,
-              message: user.role === "manager" ? `${user.name} put “${task.title}” on your desk.` : `${user.name} asked you to accept “${task.title}”.`,
+              message: `${user.name} named you on “${task.title}”.`,
               at: new Date().toISOString(),
               read: false,
               kind: "desk",
             });
-            log(data, user.id, user.role === "manager" ? `${user.name} named ${named.name} on “${task.title}”.` : `${user.name} asked ${named.name} to accept “${task.title}”.`, id);
+            log(data, user.id, `${user.name} named ${named.name} on “${task.title}”.`, id);
           } else {
             task.status = "accepted";
             task.managerAssigned = false;
