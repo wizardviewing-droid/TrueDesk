@@ -3,7 +3,7 @@ import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dateForWeekday, parseISODate, todayISO, weekdayInWeek } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, assigneeLabel, canDeleteTask, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
 export function TaskDrawer() {
   const data = useDesk((s) => s.data);
@@ -68,6 +68,22 @@ export function TaskDrawer() {
               <button
                 type="button"
                 className="btn btn-ghost h-9 min-h-9 rounded-lg bg-card px-3 text-sm"
+                onClick={() => {
+                  if (!confirming) {
+                    setConfirming(true);
+                    return;
+                  }
+                  removeTask(task.id);
+                }}
+              >
+                {confirming ? "Confirm delete" : "Delete"}
+              </button>
+            </div>
+          ) : task.assigneeId.startsWith("group:") && canDeleteTask(task, user) ? (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="btn btn-ghost h-9 min-h-9 rounded-lg bg-paper px-3 text-sm"
                 onClick={() => {
                   if (!confirming) {
                     setConfirming(true);

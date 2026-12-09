@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDesk } from "@/lib/desk/store";
-import { ASSIGN_GROUPS, teamMembers } from "@/lib/desk/types";
+import { ASSIGN_GROUPS, canDeleteTask, teamMembers } from "@/lib/desk/types";
 
 export function TaskActions({ taskId }: { taskId: string }) {
   const data = useDesk((s) => s.data);
@@ -19,7 +19,7 @@ export function TaskActions({ taskId }: { taskId: string }) {
     if (task) setChoice(task.assigneeId);
   }, [task?.assigneeId]);
   if (!data || !user || !task) return null;
-  const canDelete = user.role === "manager" || task.ownerId === user.id || task.assigneeId === user.id || task.doerId === user.id;
+  const canDelete = canDeleteTask(task, user);
   const moving = choice !== task.assigneeId;
   const group = ASSIGN_GROUPS.find((item) => item.id === choice);
   const nextName = group?.label ?? data.users.find((person) => person.id === choice)?.name ?? "them";

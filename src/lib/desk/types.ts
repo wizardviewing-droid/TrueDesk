@@ -196,6 +196,12 @@ export function seesTeamTask(assigneeId: string, role: Role): boolean {
   return group !== null && group === role;
 }
 
+export function canDeleteTask(task: { ownerId: string; assigneeId: string; doerId?: string }, user: { id: string; role: Role }): boolean {
+  if (user.role === "manager") return true;
+  if (task.ownerId === user.id || task.assigneeId === user.id || task.doerId === user.id) return true;
+  return task.assigneeId.startsWith("group:") && seesTeamTask(task.assigneeId, user.role);
+}
+
 export function memoTeamFor(role: Role): MemoTeam {
   if (role === "client" || role === "office" || role === "manager") return role;
   return "all";

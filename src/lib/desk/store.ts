@@ -52,7 +52,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
+import { canDeleteTask, groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -904,7 +904,7 @@ export const useDesk = create<State>((set, get) => {
       edit((data) => {
         const task = taskById(data, id);
         if (!task) return;
-        if (user.role !== "manager" && task.ownerId !== user.id && task.assigneeId !== user.id && task.doerId !== user.id) return;
+        if (!canDeleteTask(task, user)) return;
         removed = true;
         gone.push(...data.attachments.filter((item) => item.taskId === id).map((item) => item.id));
         if (!data.removedTasks) data.removedTasks = [];
