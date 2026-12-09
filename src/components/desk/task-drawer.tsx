@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { dateForWeekday, parseISODate, todayISO } from "@/lib/desk/dates";
+import { dateForWeekday, parseISODate, todayISO, weekdayInWeek } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, assigneeLabel, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -122,7 +122,7 @@ export function TaskDrawer() {
                   value={taskWeekday(task)}
                   onChange={(event) => {
                     const day = event.target.value as Weekday;
-                    updateTask(task.id, { weekday: day, date: dateForWeekday(day, todayISO()) });
+                    updateTask(task.id, { weekday: day, date: weekdayInWeek(day, task.date || todayISO()) });
                   }}
                 >
                   {WEEKDAY_CHOICES.map((item) => (
@@ -151,6 +151,20 @@ export function TaskDrawer() {
                 ))}
               </select>
             </label>
+            {taskWeekday(task) ? (
+              <label className="sm:col-span-2">
+                <span className="label">Starts</span>
+                <input
+                  className="input"
+                  type="date"
+                  value={weekdayInWeek(taskWeekday(task), task.date || todayISO())}
+                  onChange={(event) => updateTask(task.id, { date: weekdayInWeek(taskWeekday(task), event.target.value || todayISO()) })}
+                />
+                {taskRepeat(task) === "biweekly" ? (
+                  <span className="mt-2 block text-sm text-muted">This is the week it falls on. Set the other task to start the week after.</span>
+                ) : null}
+              </label>
+            ) : null}
             <label>
               <span className="label">Time (optional)</span>
               <input className="input" type="time" value={task.time} onChange={(event) => updateTask(task.id, { time: event.target.value })} />
@@ -194,7 +208,7 @@ export function TaskDrawer() {
                   <option key={person.id} value={person.id}>{person.name}</option>
                 ))}
               </select>
-              <span className="mt-2 block text-sm text-muted">{user.role === "manager" ? "Their name shows on Team tasks, and the task is also on their own list. Completing it clears both." : "They are asked to accept or decline before it sits on their list."}</span>
+              <span className="mt-2 block text-sm text-muted">Their name shows on Team tasks, and the task is also on their own list. Completing it clears both.</span>
             </label>
           ) : null}
           {task.returnNote ? <p className="rounded-md bg-paper px-3 py-2 text-sm text-navy">Returned: {task.returnNote}</p> : null}

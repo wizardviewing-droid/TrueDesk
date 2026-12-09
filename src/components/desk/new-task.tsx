@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dateForWeekday, todayISO } from "@/lib/desk/dates";
+import { dateForWeekday, todayISO, weekdayInWeek } from "@/lib/desk/dates";
 import { useDesk, takeCreatedIds } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -32,7 +32,7 @@ export function NewTaskDialog() {
     const id = createTask(
       {
         title: trimmed,
-        date: when === "day" ? dateForWeekday(weekday, date || todayISO()) : date,
+        date: when === "day" ? weekdayInWeek(weekday, date || todayISO()) : date,
         time,
         remind,
         priority,
@@ -80,6 +80,7 @@ export function NewTaskDialog() {
                 onClick={() => {
                   setWhen("day");
                   if (repeat === "once" || repeat === "daily") setRepeat("weekly");
+                  setDate(dateForWeekday(weekday, date || todayISO()));
                 }}
               >
                 A weekday
@@ -94,7 +95,11 @@ export function NewTaskDialog() {
           ) : (
             <label>
               <span className="label">Day</span>
-              <select className="input" value={weekday} onChange={(event) => setWeekday(event.target.value as Weekday)}>
+              <select className="input" value={weekday} onChange={(event) => {
+                const day = event.target.value as Weekday;
+                setWeekday(day);
+                setDate(weekdayInWeek(day, date || todayISO()));
+              }}>
                 {WEEKDAY_CHOICES.map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
@@ -117,6 +122,21 @@ export function NewTaskDialog() {
               ))}
             </select>
           </label>
+          {when === "day" ? (
+            <label className="sm:col-span-2">
+              <span className="label">Starts</span>
+              <input
+                className="input"
+                type="date"
+                value={weekdayInWeek(weekday, date || todayISO())}
+                onChange={(event) => setDate(weekdayInWeek(weekday, event.target.value || todayISO()))}
+                required
+              />
+              {repeat === "biweekly" ? (
+                <span className="mt-2 block text-sm text-muted">Pick the {WEEKDAY_CHOICES.find((item) => item.id === weekday)?.label ?? "day"} it first happens. Set the other task to start the week after, and they fall on different weeks.</span>
+              ) : null}
+            </label>
+          ) : null}
           <label>
             <span className="label">Time</span>
             <input className="input" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
@@ -172,7 +192,7 @@ export function NewTaskDialog() {
                 <option key={person.id} value={person.id}>{person.name}</option>
               ))}
             </select>
-            <span className="mt-2 block text-sm text-muted">{user.role === "manager" ? "It stays on Team tasks, and it also goes on their own list. Their name shows on the team task." : "They are asked to accept or decline. Until they accept, it stays on the team list."}</span>
+            <span className="mt-2 block text-sm text-muted">It stays on Team tasks, and it also goes on their own list. Their name shows on the team task.</span>
           </label>
         ) : null}
         <label>

@@ -25,6 +25,17 @@ export function dateForWeekday(day: string, from = todayISO()): string {
   return addDays(start, (target - current + 7) % 7);
 }
 
+/** The chosen weekday in the same Monday–Sunday week, so two biweekly tasks can start a week apart. */
+export function weekdayInWeek(day: string, from = todayISO()): string {
+  const target = weekdayNumber(day);
+  const start = from || todayISO();
+  if (target === null) return start;
+  const current = parseISODate(start).getDay();
+  const mondayOffset = current === 0 ? -6 : 1 - current;
+  const afterMonday = target === 0 ? 6 : target - 1;
+  return addDays(start, mondayOffset + afterMonday);
+}
+
 export function addDays(iso: string, days: number): string {
   const d = parseISODate(iso);
   d.setDate(d.getDate() + days);
