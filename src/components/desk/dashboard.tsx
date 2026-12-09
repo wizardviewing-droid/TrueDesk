@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, Paperclip, Table, Users, Wrench } from "lucide-react";
+import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, Paperclip, StickyNote, Table, Users, Wrench } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
@@ -8,6 +8,7 @@ import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, memoTeamFor, onMyDesk, scheduleLabel, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
+type TeamScreen = "menu" | "memos" | "today" | "tomorrow" | "done" | "overdue" | "later";
 
 function notesFor(taskId: string, notes: { taskId: string; body: string }[]) {
   return notes.filter((note) => note.taskId === taskId).map((note) => note.body).join(" ");
@@ -42,6 +43,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const setView = useDesk((s) => s.setView);
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
+  const [teamScreen, setTeamScreen] = useState<TeamScreen>("menu");
   const [teamDay, setTeamDay] = useState("");
   if (!data || !user) return null;
 
@@ -77,6 +79,9 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       : user.role === "manager"
         ? "Manager and All users only."
         : "Only tasks sent to All users.";
+  const memoCount = (data.memos ?? []).filter((memo) => seesMemo(memo.team, user.role)).length;
+  const who = (task: Task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users);
+  const filesFor = (id: string) => data.attachments.filter((file) => file.taskId === id);
 
   function pick(next: Lens) {
     setLens((current) => (current === next ? "all" : next));
@@ -113,7 +118,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         <Stat label="Today's outstanding tasks" value={mine.todayOpen.length} tone="sky" icon={ClipboardList} active={board === "mine" && lens === "open"} onClick={() => { setBoard("mine"); pick("open"); }} />
         <Stat label="Overdue tasks" value={mine.overdue.length} tone="coral" icon={AlertTriangle} active={board === "mine" && lens === "overdue"} onClick={() => { setBoard("mine"); pick("overdue"); }} />
         <Stat label="Today's completed" value={mine.done.length} tone="sage" icon={CircleCheck} active={board === "mine" && lens === "done"} onClick={() => { setBoard("mine"); pick("done"); }} />
-        <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team"} onClick={() => { setLens("all"); setBoard((current) => (current === "team" ? "mine" : "team")); }} />
+        <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team"} onClick={() => { setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
       </div>
 
       {pending.length ? (
@@ -143,30 +148,48 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       {board === "mine" ? (
         <TaskPanel title={yourTitle} tasks={mine.tasks} today={today} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "Nothing completed today." : "Nothing on your desk."} onOpen={openTask} onFile={openViewer} />
       ) : (
-        <div className="grid gap-6">
-          <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-            <div>
-              <h2 className="text-2xl font-semibold text-navy">Team tasks</h2>
-              <p className="text-sm text-muted">{teamNote}</p>
-            </div>
-            <label className="grid gap-1 text-sm font-semibold text-navy">
-              Show a day
-              <input className="input h-9 w-auto" type="date" value={teamDay} onChange={(event) => setTeamDay(event.target.value)} />
-            </label>
-          </div>
-          <TeamMemos />
-          {team.overdue.length ? (
-            <TaskPanel title="Overdue team tasks" tasks={team.overdue} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="No overdue team tasks." onOpen={openTask} onFile={openViewer} />
-          ) : null}
-          <TaskPanel title="Today's team tasks" tasks={teamToday} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing for the team today." onOpen={openTask} onFile={openViewer} />
-          <TaskPanel title="Tomorrow" tasks={teamTomorrow} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing for the team tomorrow." onOpen={openTask} onFile={openViewer} />
-          {picked ? (
-            <TaskPanel title={format(parseISODate(picked), "EEE d MMM")} tasks={teamPicked} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing on that day." onOpen={openTask} onFile={openViewer} />
-          ) : null}
-          {teamLater.length ? (
-            <TaskPanel title="Later" tasks={teamLater} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="Nothing later." onOpen={openTask} onFile={openViewer} />
-          ) : null}
-          <TaskPanel title="Completed today" tasks={team.done} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="No finished team work today." onOpen={openTask} onFile={openViewer} />
+        <div className="grid gap-4">
+          {teamScreen === "menu" ? (
+            <>
+              <div className="px-1">
+                <h2 className="text-2xl font-semibold text-navy">Team tasks</h2>
+                <p className="text-sm text-muted">{teamNote}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <Stat label="Memos" value={memoCount} tone="gold" icon={StickyNote} active={false} onClick={() => setTeamScreen("memos")} />
+                <Stat label="Today's team tasks" value={teamToday.length} tone="sky" icon={ClipboardList} active={false} onClick={() => setTeamScreen("today")} />
+                <Stat label="Tomorrow" value={teamTomorrow.length} tone="sky" icon={CalendarDays} active={false} onClick={() => setTeamScreen("tomorrow")} />
+                <Stat label="Completed today" value={team.done.length} tone="sage" icon={CircleCheck} active={false} onClick={() => setTeamScreen("done")} />
+                <Stat label="Overdue" value={team.overdue.length} tone="coral" icon={AlertTriangle} active={false} onClick={() => setTeamScreen("overdue")} />
+                <Stat label="Later" value={teamLater.length} tone="gold" icon={CalendarDays} active={false} onClick={() => setTeamScreen("later")} />
+              </div>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn btn-ghost h-9 min-h-9 w-fit px-3" onClick={() => setTeamScreen("menu")}>Back to team tasks</button>
+              {teamScreen === "memos" ? <TeamMemos /> : null}
+              {teamScreen === "today" ? <TaskPanel title="Today's team tasks" tasks={teamToday} today={today} who={who} files={filesFor} empty="Nothing for the team today." onOpen={openTask} onFile={openViewer} /> : null}
+              {teamScreen === "tomorrow" ? <TaskPanel title="Tomorrow" tasks={teamTomorrow} today={today} who={who} files={filesFor} empty="Nothing for the team tomorrow." onOpen={openTask} onFile={openViewer} /> : null}
+              {teamScreen === "done" ? <TaskPanel title="Completed today" tasks={team.done} today={today} who={who} files={filesFor} empty="No finished team work today." onOpen={openTask} onFile={openViewer} /> : null}
+              {teamScreen === "overdue" ? <TaskPanel title="Overdue team tasks" tasks={team.overdue} today={today} who={who} files={filesFor} empty="No overdue team tasks." onOpen={openTask} onFile={openViewer} /> : null}
+              {teamScreen === "later" ? (
+                <div className="grid gap-6">
+                  <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+                    <div>
+                      <h2 className="text-2xl font-semibold text-navy">Later</h2>
+                      <p className="text-sm text-muted">Tasks after tomorrow, or pick another day.</p>
+                    </div>
+                    <label className="grid gap-1 text-sm font-semibold text-navy">
+                      Show a day
+                      <input className="input h-9 w-auto" type="date" value={teamDay} onChange={(event) => setTeamDay(event.target.value)} />
+                    </label>
+                  </div>
+                  {picked ? <TaskPanel title={format(parseISODate(picked), "EEE d MMM")} tasks={teamPicked} today={today} who={who} files={filesFor} empty="Nothing on that day." onOpen={openTask} onFile={openViewer} /> : null}
+                  <TaskPanel title="Later" tasks={teamLater} today={today} who={who} files={filesFor} empty="Nothing later." onOpen={openTask} onFile={openViewer} />
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       )}
     </div>
