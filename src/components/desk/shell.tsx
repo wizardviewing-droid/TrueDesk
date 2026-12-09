@@ -103,6 +103,10 @@ export function Shell() {
       onDragEnter={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
         if (view === "tools") return;
+        if ((event.target as HTMLElement).closest?.("[data-drop-memo]")) {
+          setHot(false);
+          return;
+        }
         depth.current += 1;
         setHot(true);
       }}
@@ -119,6 +123,7 @@ export function Shell() {
         setHot(false);
         if (!files.length) return;
         event.preventDefault();
+        if ((event.target as HTMLElement).closest?.("[data-drop-memo]")) return;
         if (view === "tools") return;
         const target = event.target as HTMLElement | null;
         const taskId = target?.closest("[data-drop-task]")?.getAttribute("data-drop-task");

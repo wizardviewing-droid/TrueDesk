@@ -47,6 +47,7 @@ import type {
   Repeat,
   Role,
   Task,
+  TeamMemo,
   User,
   View,
 } from "@/lib/desk/types";
@@ -123,6 +124,10 @@ type State = {
   dismissNotice: (id: string) => void;
   removeTask: (id: string) => void;
   addNote: (taskId: string, body: string) => void;
+  addTeamMemo: (body: string, team: TeamMemo["team"]) => void;
+  addTeamMemoFiles: (files: File[], label: string, team: TeamMemo["team"]) => Promise<void>;
+  setMemoLabel: (id: string, label: string) => void;
+  removeTeamMemo: (id: string) => void;
   attachFiles: (taskId: string, files: File[], quiet?: boolean) => Promise<void>;
   addFilesAsTasks: (files: File[], date?: string) => Promise<void>;
   downloadAttachment: (id: string, mail?: boolean) => Promise<void>;
@@ -929,6 +934,91 @@ export const useDesk = create<State>((set, get) => {
         const task = taskById(data, taskId);
         if (task) task.updatedAt = new Date().toISOString();
       });
+    },
+    addTeamMemo: (body, team) => {
+      const user = get().user;
+      const text = body.trim();
+      if (!user || !text) return;
+      const now = new Date().toISOString();
+      edit((data) => {
+        if (!data.memos) data.memos = [];
+        data.memos.unshift({
+          id: crypto.randomUUID(),
+          team,
+          body: text,
+          label: "",
+          authorId: user.id,
+          createdAt: now,
+          updatedAt: now,
+        });
+        data.memos = data.memos.slice(0, 200);
+        log(data, user.id, `${user.name} added a team memo.`);
+      });
+    },
+    addTeamMemoFiles: async (files, label, team) => {
+      const user = get().user;
+      if (!user || !files.length) return;
+      const named = label.trim();
+      for (const file of files) {
+        const stored = await storeFile(file, user.username);
+        if ("error" in stored) {
+          get().showToast(stored.error);
+          continue;
+        }
+        const now = new Date().toISOString();
+        const shown = files.length > 1 && named ? `${named} – ${file.name}` : named || file.name;
+        edit((data) => {
+          if (!data.memos) data.memos = [];
+          data.attachments.push({
+            id: stored.id,
+            taskId: "memo",
+            name: file.name,
+            mime: file.type || "application/octet-stream",
+            size: file.size,
+            addedBy: user.id,
+            addedAt: now,
+          });
+          data.memos.unshift({
+            id: crypto.randomUUID(),
+            team,
+            body: "",
+            label: shown,
+            authorId: user.id,
+            createdAt: now,
+            updatedAt: now,
+            fileId: stored.id,
+          });
+          data.memos = data.memos.slice(0, 200);
+          log(data, user.id, `${user.name} added “${shown}” to the team memos.`);
+        });
+      }
+    },
+    setMemoLabel: (id, label) => {
+      const text = label.trim();
+      edit((data) => {
+        const memo = data.memos?.find((item) => item.id === id);
+        if (!memo || memo.label === text) return;
+        memo.label = text;
+        memo.updatedAt = new Date().toISOString();
+      });
+    },
+    removeTeamMemo: (id) => {
+      const user = get().user;
+      if (!user) return;
+      let fileId = "";
+      edit((data) => {
+        const memo = data.memos?.find((item) => item.id === id);
+        if (!memo) return;
+        if (user.role !== "manager" && memo.authorId !== user.id) return;
+        fileId = memo.fileId ?? "";
+        data.memos = (data.memos ?? []).filter((item) => item.id !== id);
+        if (fileId) data.attachments = data.attachments.filter((item) => item.id !== fileId);
+        if (!data.removedMemos) data.removedMemos = [];
+        if (!data.removedMemos.includes(id)) data.removedMemos.push(id);
+        data.removedMemos = data.removedMemos.slice(-400);
+        log(data, user.id, `${user.name} removed a team memo.`);
+      });
+      if (fileId) void discardAttachment(fileId);
     },
     attachFiles: async (taskId, files, quiet = false) => {
       const user = get().user;

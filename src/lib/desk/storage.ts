@@ -225,6 +225,28 @@ export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
     local.attachments.push(structuredClone(file));
     changed = true;
   }
+  const droppedMemos = new Set([...(local.removedMemos ?? []), ...(shared.removedMemos ?? [])]);
+  if ((local.removedMemos?.length ?? 0) !== droppedMemos.size) {
+    local.removedMemos = [...droppedMemos];
+    changed = true;
+  }
+  if (!local.memos) local.memos = [];
+  local.memos = local.memos.filter((memo) => !droppedMemos.has(memo.id));
+  const memoById = new Map(local.memos.map((memo) => [memo.id, memo]));
+  for (const memo of shared.memos ?? []) {
+    if (!memo?.id || droppedMemos.has(memo.id)) continue;
+    const mine = memoById.get(memo.id);
+    if (!mine) {
+      local.memos.push(structuredClone(memo));
+      memoById.set(memo.id, memo);
+      changed = true;
+      continue;
+    }
+    if ((memo.updatedAt || "") > (mine.updatedAt || "")) {
+      Object.assign(mine, structuredClone(memo));
+      changed = true;
+    }
+  }
   return changed;
 }
 

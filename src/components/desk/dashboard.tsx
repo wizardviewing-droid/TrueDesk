@@ -5,7 +5,7 @@ import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
 import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk/dates";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, onMyDesk, scheduleLabel, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type Task } from "@/lib/desk/types";
+import { assigneeLabel, memoTeamFor, onMyDesk, scheduleLabel, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 
@@ -154,6 +154,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
               <input className="input h-9 w-auto" type="date" value={teamDay} onChange={(event) => setTeamDay(event.target.value)} />
             </label>
           </div>
+          <TeamMemos />
           {team.overdue.length ? (
             <TaskPanel title="Overdue team tasks" tasks={team.overdue} today={today} who={(task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users)} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty="No overdue team tasks." onOpen={openTask} onFile={openViewer} />
           ) : null}
@@ -169,6 +170,121 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+function TeamMemos() {
+  const data = useDesk((s) => s.data);
+  const user = useDesk((s) => s.user);
+  const addTeamMemo = useDesk((s) => s.addTeamMemo);
+  const addTeamMemoFiles = useDesk((s) => s.addTeamMemoFiles);
+  const setMemoLabel = useDesk((s) => s.setMemoLabel);
+  const removeTeamMemo = useDesk((s) => s.removeTeamMemo);
+  const openViewer = useDesk((s) => s.openViewer);
+  const [draft, setDraft] = useState("");
+  const [label, setLabel] = useState("");
+  const [audience, setAudience] = useState<MemoTeam>(user ? memoTeamFor(user.role) : "all");
+  const [over, setOver] = useState(false);
+  if (!data || !user) return null;
+  const mine = memoTeamFor(user.role);
+  const memos = (data.memos ?? [])
+    .filter((memo) => seesMemo(memo.team, user.role))
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  function dropFiles(files: File[]) {
+    if (!files.length) return;
+    void addTeamMemoFiles(files, label, audience);
+    setLabel("");
+  }
+
+  return (
+    <section
+      className={cx("card p-5", over && "ring-2 ring-gold")}
+      data-drop-memo
+      onDragOver={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        setOver(false);
+        dropFiles([...event.dataTransfer.files]);
+      }}
+    >
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold text-navy">Memos</h2>
+          <p className="text-sm text-muted">Add a note, or drop a document and give it a label. The team can see it here.</p>
+        </div>
+        {mine !== "all" ? (
+          <label className="grid gap-1 text-sm font-semibold text-navy">
+            Who sees it
+            <select className="input h-9 w-auto" value={audience} onChange={(event) => setAudience(event.target.value as MemoTeam)}>
+              <option value={mine}>This team</option>
+              <option value="all">All users</option>
+            </select>
+          </label>
+        ) : null}
+      </div>
+      <form
+        className="mt-4 flex flex-wrap gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          addTeamMemo(draft, audience);
+          setDraft("");
+        }}
+      >
+        <input className="input min-w-56 flex-1" value={draft} placeholder="Add a memo" onChange={(event) => setDraft(event.target.value)} />
+        <button type="submit" className="btn btn-navy" disabled={!draft.trim()}>Add memo</button>
+      </form>
+      <label className="mt-4 grid gap-1">
+        <span className="label">Label for a document</span>
+        <input className="input" value={label} placeholder="For example, Monday bank upload" onChange={(event) => setLabel(event.target.value)} />
+      </label>
+      <p className={cx("mt-3 rounded-lg border border-dashed px-4 py-6 text-center text-sm", over ? "border-gold bg-gold/15 text-navy" : "border-line text-muted")}>
+        Drop a document here. It keeps its file name, and the label is what the team sees.
+      </p>
+      {memos.length ? (
+        <ul className="mt-4 grid gap-2">
+          {memos.map((memo) => {
+            const author = data.users.find((person) => person.id === memo.authorId)?.name ?? "Someone";
+            const file = memo.fileId ? data.attachments.find((item) => item.id === memo.fileId) : undefined;
+            const canRemove = user.role === "manager" || memo.authorId === user.id;
+            return (
+              <li key={memo.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-paper px-3 py-2">
+                {file ? (
+                  <>
+                    <Paperclip className="size-4 shrink-0 text-navy" aria-hidden="true" />
+                    <input
+                      className="input h-9 min-w-40 flex-1"
+                      aria-label="Document label"
+                      defaultValue={memo.label}
+                      key={`${memo.id}:${memo.label}`}
+                      onBlur={(event) => setMemoLabel(memo.id, event.target.value)}
+                    />
+                    <span className="max-w-48 truncate text-sm text-muted" title={file.name}>{file.name}</span>
+                    <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => openViewer(file.id)}>View</button>
+                  </>
+                ) : (
+                  <p className="min-w-0 flex-1 font-medium text-navy">{memo.body}</p>
+                )}
+                <span className="text-sm text-muted">{author} · {format(new Date(memo.createdAt), "d MMM HH:mm")}</span>
+                {memo.team === "all" && mine !== "all" ? <span className="text-xs font-semibold text-navy">All users</span> : null}
+                {canRemove ? (
+                  <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => removeTeamMemo(memo.id)}>Remove</button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="mt-4 text-sm text-muted">No memos yet.</p>
+      )}
+    </section>
   );
 }
 

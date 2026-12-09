@@ -129,6 +129,19 @@ export type Notice = {
   kind?: "desk" | "rejected";
 };
 
+export type MemoTeam = "all" | "client" | "office" | "manager";
+
+export type TeamMemo = {
+  id: string;
+  team: MemoTeam;
+  body: string;
+  label: string;
+  authorId: string;
+  createdAt: string;
+  updatedAt: string;
+  fileId?: string;
+};
+
 export type DeskData = {
   users: User[];
   tasks: Task[];
@@ -139,7 +152,9 @@ export type DeskData = {
   restoredTools?: string[];
   activity: Activity[];
   notices: Notice[];
+  memos?: TeamMemo[];
   removedTasks?: string[];
+  removedMemos?: string[];
   removedUsers?: { id: string; username: string }[];
 };
 
@@ -179,6 +194,16 @@ export function seesTeamTask(assigneeId: string, role: Role): boolean {
   if (assigneeId === "group:all") return true;
   const group = groupRole(assigneeId);
   return group !== null && group === role;
+}
+
+export function memoTeamFor(role: Role): MemoTeam {
+  if (role === "client" || role === "office" || role === "manager") return role;
+  return "all";
+}
+
+export function seesMemo(team: MemoTeam, role: Role): boolean {
+  if (team === "all") return true;
+  return role === team;
 }
 
 export function teamMembers<T extends { id: string; role: Role }>(users: T[], assigneeId: string): T[] {

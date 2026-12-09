@@ -11,6 +11,7 @@ import type {
   Role,
   Task,
   TaskStatus,
+  TeamMemo,
   ToolKind,
   ToolLookup,
   User,
@@ -101,6 +102,21 @@ export function buildWorkbook(data: DeskData): Uint8Array {
     "Files",
     data.attachments.map((file) => ({ ...file })),
     ["id", "taskId", "name", "mime", "size", "addedBy", "addedAt"],
+  );
+  addSheet(
+    wb,
+    "Memos",
+    (data.memos ?? []).map((memo) => ({
+      id: memo.id,
+      team: memo.team,
+      body: memo.body,
+      label: memo.label,
+      authorId: memo.authorId,
+      createdAt: memo.createdAt,
+      updatedAt: memo.updatedAt,
+      fileId: memo.fileId ?? "",
+    })),
+    ["id", "team", "body", "label", "authorId", "createdAt", "updatedAt", "fileId"],
   );
   addSheet(
     wb,
@@ -230,6 +246,23 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
     }))
     .filter((file) => file.id && file.taskId && file.name);
 
+  const MEMO_TEAMS = new Set(["all", "client", "office", "manager"]);
+  const memos: TeamMemo[] = sheetRows(wb, "Memos")
+    .map((row) => {
+      const team = text(row.team);
+      return {
+        id: text(row.id),
+        team: (MEMO_TEAMS.has(team) ? team : "all") as TeamMemo["team"],
+        body: text(row.body),
+        label: text(row.label),
+        authorId: text(row.authorId),
+        createdAt: text(row.createdAt),
+        updatedAt: text(row.updatedAt) || text(row.createdAt),
+        fileId: text(row.fileId) || undefined,
+      };
+    })
+    .filter((memo) => memo.id && (memo.body || memo.fileId));
+
   const tools: DeskTool[] = sheetRows(wb, "Tools")
     .map((row) => {
       const kind = text(row.kind) as ToolKind;
@@ -300,5 +333,5 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
   const gone = new Set(removedUsers.map((item) => item.id));
   const liveUsers = users.filter((user) => !gone.has(user.id));
 
-  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, removedUsers };
+  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, memos, removedUsers };
 }
