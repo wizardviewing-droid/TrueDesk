@@ -127,10 +127,11 @@ export function buildWorkbook(data: DeskData): Uint8Array {
       userId: item.userId,
       date: item.date,
       kind: item.kind,
+      part: item.part && item.part !== "full" ? item.part : "",
       setBy: item.setBy,
       createdAt: item.createdAt,
     })),
-    ["id", "userId", "date", "kind", "setBy", "createdAt"],
+    ["id", "userId", "date", "kind", "part", "setBy", "createdAt"],
   );
   addSheet(
     wb,
@@ -282,11 +283,13 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
   const absences: Absence[] = sheetRows(wb, "Absences")
     .map((row) => {
       const kind = text(row.kind) === "sick" ? "sick" : "holiday";
+      const part = text(row.part) === "morning" || text(row.part) === "afternoon" ? text(row.part) : "full";
       return {
         id: text(row.id),
         userId: text(row.userId),
         date: text(row.date),
         kind: kind as Absence["kind"],
+        part: part as Absence["part"],
         setBy: text(row.setBy),
         createdAt: text(row.createdAt),
       };

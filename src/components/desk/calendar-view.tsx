@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useCompletionPacks } from "@/components/desk/completions-view";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
+import { absencePart } from "@/lib/desk/absence";
 import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
@@ -111,7 +112,7 @@ export function CalendarView() {
                   const person = data.users.find((entry) => entry.id === item.userId);
                   return (
                     <p key={item.id} className={cx("truncate px-1 text-[10px] font-semibold leading-tight", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")} title={person?.name}>
-                      {person?.name.split(" ")[0] ?? "Off"} {item.kind === "sick" ? "sick" : "off"}
+                      {person?.name.split(" ")[0] ?? "Off"} {absencePart(item.part) === "morning" ? "am" : absencePart(item.part) === "afternoon" ? "pm" : item.kind === "sick" ? "sick" : "off"}
                     </p>
                   );
                 })}
@@ -155,7 +156,7 @@ export function CalendarView() {
               const person = data.users.find((entry) => entry.id === item.userId);
               return (
                 <p key={item.id} className={cx("text-sm font-semibold", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>
-                  {person?.name ?? "Someone"} is {item.kind === "sick" ? "off sick" : "on holiday"}
+                  {person?.name ?? "Someone"} is {item.kind === "sick" ? "off sick" : "on holiday"}{absencePart(item.part) === "morning" ? " this morning" : absencePart(item.part) === "afternoon" ? " this afternoon" : ""}
                 </p>
               );
             })}

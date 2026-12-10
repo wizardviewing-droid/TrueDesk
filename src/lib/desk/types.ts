@@ -130,12 +130,14 @@ export type Notice = {
 };
 
 export type AbsenceKind = "holiday" | "sick";
+export type AbsencePart = "full" | "morning" | "afternoon";
 
 export type Absence = {
   id: string;
   userId: string;
   date: string;
   kind: AbsenceKind;
+  part?: AbsencePart;
   setBy: string;
   createdAt: string;
 };

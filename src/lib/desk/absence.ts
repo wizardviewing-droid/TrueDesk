@@ -1,5 +1,6 @@
-import { addDays, occursOn } from "@/lib/desk/dates";
-import { onMyDesk, taskRepeat, taskWeekday, type AbsenceKind, type Task } from "@/lib/desk/types";
+import { format } from "date-fns";
+import { addDays, occursOn, parseISODate } from "@/lib/desk/dates";
+import { onMyDesk, taskRepeat, taskWeekday, type Absence, type AbsenceKind, type AbsencePart, type Task } from "@/lib/desk/types";
 
 export function datesBetween(from: string, to: string): string[] | null {
   if (!from) return [];
@@ -16,15 +17,56 @@ export function datesBetween(from: string, to: string): string[] | null {
   return dates;
 }
 
+export function absencePart(value: string | undefined): AbsencePart {
+  return value === "morning" || value === "afternoon" ? value : "full";
+}
+
 export function coverTasks(tasks: Task[], personId: string, iso: string): Task[] {
   return tasks
     .filter((task) => task.status !== "done" && onMyDesk(task, personId) && Boolean(task.date) && occursOn(task.date, taskRepeat(task), iso, taskWeekday(task)))
     .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.title.localeCompare(b.title));
 }
 
-export function absenceMessage(name: string, kind: AbsenceKind, count: number): string {
+export function absenceMessage(name: string, kind: AbsenceKind, count: number, part: AbsencePart = "full"): string {
   const why = kind === "sick" ? "off sick" : "on holiday";
-  if (count === 0) return `${name} is ${why} today.`;
-  if (count === 1) return `${name} is ${why} today. 1 task needs dealing with.`;
-  return `${name} is ${why} today. ${count} tasks need dealing with.`;
+  const when = part === "morning" ? "this morning" : part === "afternoon" ? "this afternoon" : "today";
+  const lead = `${name} is ${why} ${when}.`;
+  if (count === 0) return lead;
+  if (count === 1) return `${lead} 1 task needs dealing with.`;
+  return `${lead} ${count} tasks need dealing with.`;
+}
+
+export type BookedRange = {
+  from: string;
+  to: string;
+  kind: AbsenceKind;
+  part: AbsencePart;
+  dates: string[];
+};
+
+/** Consecutive days of the same kind and part, so 1–5 December is one booking. */
+export function bookedRanges(items: Absence[]): BookedRange[] {
+  const sorted = [...items].sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || absencePart(a.part).localeCompare(absencePart(b.part)));
+  const ranges: BookedRange[] = [];
+  for (const item of sorted) {
+    const part = absencePart(item.part);
+    const last = ranges[ranges.length - 1];
+    if (last && last.kind === item.kind && last.part === part && addDays(last.to, 1) === item.date) {
+      last.to = item.date;
+      last.dates.push(item.date);
+      continue;
+    }
+    ranges.push({ from: item.date, to: item.date, kind: item.kind, part, dates: [item.date] });
+  }
+  return ranges;
+}
+
+export function rangeLabel(from: string, to: string, part: AbsencePart = "full"): string {
+  const start = parseISODate(from);
+  const end = parseISODate(to);
+  const sameMonth = start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth();
+  const span = from === to ? format(start, "do MMMM") : sameMonth ? `${format(start, "do")} to ${format(end, "do MMMM")}` : `${format(start, "do MMMM")} to ${format(end, "do MMMM")}`;
+  if (part === "morning") return `${span}, morning`;
+  if (part === "afternoon") return `${span}, afternoon`;
+  return span;
 }
