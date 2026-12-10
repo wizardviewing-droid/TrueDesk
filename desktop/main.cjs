@@ -1182,7 +1182,7 @@ function exeVersion(file) {
     timer = setTimeout(() => {
       child.kill();
       finish("");
-    }, 8000);
+    }, 20000);
     let out = "";
     child.stdout.on("data", (chunk) => {
       out += chunk;
@@ -1197,7 +1197,7 @@ async function sharedPackage() {
   try {
     stat = await Promise.race([
       fs.promises.stat(SHARED_EXE),
-      new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+      new Promise((resolve) => setTimeout(() => resolve(null), 20000)),
     ]);
   } catch {
     stat = null;
@@ -1236,14 +1236,6 @@ function desktopFolder() {
 
 function pinShortcut(target) {
   if (process.platform !== "win32" || !target || !fs.existsSync(target)) return Promise.resolve();
-  const desktop = desktopFolder();
-  const exeOnDesktop = path.join(desktop, "TrueDesk.exe");
-  const link = path.join(desktop, "True Desk.lnk");
-  if (fs.existsSync(exeOnDesktop)) {
-    if (fs.existsSync(link)) fs.rmSync(link, { force: true });
-    return Promise.resolve();
-  }
-  if (fs.existsSync(link)) return Promise.resolve();
   const icon = iconFile() || target;
   const child = spawn(
     "powershell.exe",
@@ -1259,6 +1251,39 @@ function pinShortcut(target) {
     child.on("exit", () => resolve());
     child.on("error", () => resolve());
   });
+}
+
+async function sharedVersion(stat, stamp) {
+  const unchanged = Boolean(stamp && stamp.size === stat.size && Math.abs((stamp.mtimeMs || 0) - stat.mtimeMs) <= 1);
+  if (unchanged && stamp.version) return stamp.version;
+  const sidecar = path.join(APPLICATION, "version.txt");
+  try {
+    const text = await Promise.race([
+      fs.promises.readFile(sidecar, "utf8"),
+      new Promise((resolve) => setTimeout(() => resolve(""), 3000)),
+    ]);
+    const version = String(text || "").trim().split(/\s+/)[0] || "";
+    if (version) return version;
+  } catch {
+    // The exe's own version is the fallback.
+  }
+  return exeVersion(SHARED_EXE);
+}
+
+async function refreshDesktopCopy(source) {
+  const desktopExe = path.join(desktopFolder(), "TrueDesk.exe");
+  if (!fs.existsSync(desktopExe) || sameFile(desktopExe, source) || sameFile(desktopExe, runningExe())) return;
+  await fs.promises.copyFile(source, desktopExe).catch(() => {});
+}
+
+async function clearOldScreen(window) {
+  try {
+    const session = window.webContents.session;
+    await session.clearCache();
+    await session.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
+  } catch {
+    // An old saved screen is inconvenient, not fatal.
+  }
 }
 
 async function installLocalCopy(source, stat, version) {
@@ -1280,31 +1305,27 @@ async function syncSharedApp() {
     const shared = await sharedPackage();
     const stamp = readStamp();
     const mine = app.getVersion();
-    const unchanged = Boolean(shared && stamp && stamp.size === shared.stat.size && Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) <= 1);
-    const sharedVersion = shared ? (unchanged && stamp.version ? stamp.version : await exeVersion(SHARED_EXE)) : "";
+    const sharedVersionNumber = shared ? await sharedVersion(shared.stat, stamp) : "";
     const localVersion = stamp?.version || "";
     if (!shared) {
       return adoptRunning(running, mine, localVersion);
     }
-    const sharedIsNewer = Boolean(sharedVersion && versionIsNewer(sharedVersion, mine));
-    const sharedIsOlder = Boolean(sharedVersion && versionIsNewer(mine, sharedVersion));
-    const changed = !unchanged;
-    // A replaced file on the Y drive updates this PC only when True Desk was opened
-    // from its own copy. Opening a downloaded exe must not be thrown back to an older one.
-    const replacedWhileLocal = !sharedVersion && changed && sameFile(running, LOCAL_EXE);
-    const takeShared = !sharedIsOlder && (sharedIsNewer || replacedWhileLocal);
-    if (!takeShared) return adoptRunning(running, mine, localVersion);
+    const sharedIsNewer = Boolean(sharedVersionNumber && versionIsNewer(sharedVersionNumber, mine));
+    const sharedIsOlder = Boolean(sharedVersionNumber && versionIsNewer(mine, sharedVersionNumber));
+    if (!sharedIsNewer || sharedIsOlder) return adoptRunning(running, mine, localVersion);
     if (sameFile(running, LOCAL_EXE)) {
       const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
       await fs.promises.copyFile(SHARED_EXE, next);
-      writeStamp(shared.stat, sharedVersion || mine);
+      writeStamp(shared.stat, sharedVersionNumber);
       void pinShortcut(LOCAL_EXE);
+      await refreshDesktopCopy(SHARED_EXE);
       swapAndLaunch(next, LOCAL_EXE);
       app.exit(0);
       return true;
     }
-    await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
+    await installLocalCopy(SHARED_EXE, shared.stat, sharedVersionNumber);
     void pinShortcut(LOCAL_EXE);
+    await refreshDesktopCopy(LOCAL_EXE);
     if (!sameFile(running, LOCAL_EXE)) {
       launchExe(LOCAL_EXE);
       app.exit(0);
@@ -1371,6 +1392,7 @@ app.whenReady().then(async () => {
     if (updating) return;
     await splash;
     await ready;
+    await clearOldScreen(window);
     await showDesk(window);
     void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : runningExe());
   } catch (error) {
