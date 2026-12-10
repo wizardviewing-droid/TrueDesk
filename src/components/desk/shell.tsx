@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import {
   Bell,
   CalendarDays,
+  House,
   LayoutGrid,
   LogOut,
   Menu,
@@ -72,6 +73,7 @@ export function Shell() {
   const release = useDesk((s) => s.release);
   const installRelease = useDesk((s) => s.installRelease);
   const [menu, setMenu] = useState(false);
+  const [homeKey, setHomeKey] = useState(0);
   const [hot, setHot] = useState(false);
   const [calculator, setCalculator] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -96,6 +98,13 @@ export function Shell() {
   const pending = data.tasks.filter((task) => task.assigneeId === user.id && task.status === "pending").length;
   const unread = (data.notices ?? []).filter((notice) => notice.userId === user.id && !notice.read);
   const pinned = data.tools.filter((tool) => pins.includes(tool.id));
+
+  function goHome() {
+    setTool(null);
+    setView("today");
+    setHomeKey((value) => value + 1);
+    setMenu(false);
+  }
 
   return (
     <div
@@ -136,7 +145,9 @@ export function Shell() {
     >
       <aside className={cx("fixed inset-y-0 left-0 z-30 flex w-64 flex-col overflow-hidden bg-[#102454] text-paper md:static md:translate-x-0", menu ? "translate-x-0" : "-translate-x-full md:translate-x-0")}>
         <div className="px-5 pt-7">
-          <TrueMark className="h-6 w-auto text-gold" />
+          <button type="button" className="text-left" aria-label="Home" onClick={goHome}>
+            <TrueMark className="h-6 w-auto text-gold" />
+          </button>
           <p className="mt-3 text-[11px] font-semibold tracking-[0.18em] text-gold uppercase">Accounts task desk</p>
         </div>
         <nav className="mt-7 grid min-h-0 flex-1 content-start gap-1 overflow-auto px-3">
@@ -149,6 +160,10 @@ export function Shell() {
                 type="button"
                 className={cx("flex min-h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold", selected ? "bg-gold text-navy shadow-sm" : "text-paper/85 hover:bg-paper/10")}
                 onClick={() => {
+                  if (item.id === "today") {
+                    goHome();
+                    return;
+                  }
                   if (item.id === "tools") setTool(null);
                   setView(item.id);
                   setMenu(false);
@@ -200,6 +215,9 @@ export function Shell() {
         <header className="flex flex-wrap items-center gap-3 px-4 py-4 md:px-8">
           <button type="button" className="btn btn-ghost min-w-11 rounded-full bg-card px-3 md:hidden" aria-label="Open menu" onClick={() => setMenu(true)}>
             <Menu className="size-4" aria-hidden="true" />
+          </button>
+          <button type="button" className="btn btn-ghost min-w-11 rounded-full bg-card px-3" aria-label="Home" title="Home" onClick={goHome}>
+            <House className="size-4" aria-hidden="true" />
           </button>
           <label className="relative min-w-56 flex-1 md:max-w-md">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
@@ -261,7 +279,7 @@ export function Shell() {
           </div>
         ))}
         <main className="min-h-0 flex-1 overflow-auto px-4 pb-8 md:px-8">
-          {view === "today" ? <Dashboard onCalculator={() => setCalculator(true)} /> : null}
+          {view === "today" ? <Dashboard key={homeKey} onCalculator={() => setCalculator(true)} /> : null}
           {view === "calendar" ? <CalendarView /> : null}
           {view === "register" ? <RegisterView /> : null}
           {view === "tools" ? <ToolsView /> : null}

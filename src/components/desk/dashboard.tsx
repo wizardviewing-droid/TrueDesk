@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, FolderOpen, Paperclip, StickyNote, Table, Umbrella, Users, Wrench } from "lucide-react";
+import { AlertTriangle, Calculator, CalendarDays, CircleCheck, ClipboardList, Coins, FolderOpen, Paperclip, StickyNote, Umbrella, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { HolidaysView } from "@/components/desk/holidays-view";
@@ -43,7 +43,6 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const openTask = useDesk((s) => s.openTask);
   const openViewer = useDesk((s) => s.openViewer);
   const acceptTask = useDesk((s) => s.acceptTask);
-  const setView = useDesk((s) => s.setView);
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
   const [teamScreen, setTeamScreen] = useState<TeamScreen>("menu");
@@ -97,7 +96,28 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const who = (task: Task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users);
   const filesFor = (id: string) => data.attachments.filter((file) => file.taskId === id);
 
-  const offToday = (data.absences ?? []).filter((item) => item.date === today && data.users.some((person) => person.id === item.userId && seesColleague(user, person))).length;
+  const offLine = (iso: string) => {
+    const seen = new Set<string>();
+    const people = (data.absences ?? []).flatMap((item) => {
+      if (item.date !== iso || seen.has(item.userId)) return [];
+      const person = data.users.find((entry) => entry.id === item.userId);
+      if (!person || !seesColleague(user, person)) return [];
+      seen.add(item.userId);
+      return [person];
+    });
+    people.sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
+    if (!people.length) return "Nobody off";
+    const firsts = people.map((person) => person.name.trim().split(/\s+/)[0] || person.name);
+    const counts = new Map<string, number>();
+    for (const name of firsts) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const labels = people.map((person, index) => {
+      const parts = person.name.trim().split(/\s+/);
+      const first = firsts[index] ?? person.name;
+      if ((counts.get(first) ?? 0) > 1 && parts.length > 1) return `${first} ${parts[parts.length - 1]}`;
+      return first;
+    });
+    return `${people.length} off ${labels.join(" ")}`;
+  };
   const completionsToday = packs.packs.filter((pack) => pack.date === today).length;
   const completionsTomorrow = packs.packs.filter((pack) => pack.date === addDays(today, 1)).length;
 
@@ -126,12 +146,25 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         </div>
       </header>
 
-      <div className="grid gap-3 md:grid-cols-4">
-        <Jump icon={CalendarDays} label="Calendar" tone="gold" onClick={() => setView("calendar")} />
-        <Jump icon={Wrench} label="Tools" tone="lilac" onClick={() => setView("tools")} />
-        <Jump icon={Table} label="My work list" tone="sky" onClick={() => setView("register")} />
-        <Jump icon={Umbrella} label={offToday ? `Holidays · ${offToday} off` : "Holidays"} tone="gold" onClick={() => { setCompletionsOpen(false); setHolidayOpen(true); }} />
-      </div>
+      <button
+        type="button"
+        className={cx("flex min-h-20 items-center gap-4 overflow-hidden rounded-2xl bg-linear-to-r from-[#fff6dc] to-[#ffe7a8] px-4 text-left shadow-sm", holidayOpen && "outline-2 outline-offset-2 outline-navy")}
+        aria-pressed={holidayOpen}
+        onClick={() => { setCompletionsOpen(false); setHolidayOpen(true); }}
+      >
+        <Umbrella className="size-5 shrink-0 text-navy" aria-hidden="true" />
+        <span className="font-semibold text-navy">Holidays</span>
+        <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-x-8 gap-y-1">
+          <span className="min-w-0 text-right">
+            <span className="block text-xs font-semibold text-navy">Today</span>
+            <span className="block text-sm font-semibold text-navy">{offLine(today)}</span>
+          </span>
+          <span className="min-w-0 text-right">
+            <span className="block text-xs font-semibold text-navy">Tomorrow</span>
+            <span className="block text-sm font-semibold text-navy">{offLine(addDays(today, 1))}</span>
+          </span>
+        </span>
+      </button>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Today's outstanding tasks" value={mine.todayOpen.length} tone="sky" icon={ClipboardList} active={board === "mine" && lens === "open" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("open"); }} />
@@ -639,50 +672,6 @@ export function DeskCalculator({ onClose }: { onClose: () => void }) {
       </div>
       <p className="mt-3 text-center text-xs text-muted">Drag the title. Click here to use the keyboard.</p>
     </div>
-  );
-}
-
-function Jump({ icon: Icon, label, tone, onClick }: { icon: typeof CalendarDays; label: string; tone: "gold" | "lilac" | "sky"; onClick: () => void }) {
-  const wash = {
-    gold: "from-[#fff8ea] to-[#ffe7b0]",
-    lilac: "from-[#f6f1ff] to-[#e4dcff]",
-    sky: "from-[#f3f8ff] to-[#d9ebff]",
-  }[tone];
-  return (
-    <button type="button" className={cx("relative flex min-h-20 items-center gap-3 overflow-hidden rounded-2xl border border-white bg-linear-to-r px-4 text-left shadow-sm", wash)} onClick={onClick}>
-      <span className="grid size-11 place-items-center rounded-full bg-card/80 text-navy shadow-sm">
-        <Icon className="size-5" aria-hidden="true" />
-      </span>
-      <span className="text-lg font-semibold text-navy">{label}</span>
-      <ChevronRight className="ml-auto size-4 text-muted" aria-hidden="true" />
-      <JumpArt tone={tone} />
-    </button>
-  );
-}
-
-function JumpArt({ tone }: { tone: "gold" | "lilac" | "sky" }) {
-  const color = tone === "gold" ? "#e7c56a" : tone === "lilac" ? "#b7a6e8" : "#9ec4ef";
-  return (
-    <svg className="pointer-events-none absolute right-8 bottom-1 h-14 w-20 opacity-80" viewBox="0 0 80 56" aria-hidden="true">
-      {tone === "lilac" ? (
-        <>
-          <circle cx="28" cy="30" r="12" fill="none" stroke={color} strokeWidth="3" />
-          <circle cx="50" cy="22" r="9" fill="none" stroke={color} strokeWidth="3" />
-          <circle cx="54" cy="40" r="7" fill="none" stroke={color} strokeWidth="3" />
-        </>
-      ) : tone === "sky" ? (
-        <>
-          <rect x="18" y="8" width="36" height="42" rx="6" fill="none" stroke={color} strokeWidth="3" />
-          <path d="M26 22h20M26 30h16M26 38h12" stroke={color} strokeWidth="3" strokeLinecap="round" />
-        </>
-      ) : (
-        <>
-          <rect x="16" y="10" width="34" height="36" rx="5" fill="none" stroke={color} strokeWidth="3" />
-          <path d="M16 20h34" stroke={color} strokeWidth="3" />
-          <path d="M26 6v8M40 6v8" stroke={color} strokeWidth="3" strokeLinecap="round" />
-        </>
-      )}
-    </svg>
   );
 }
 
