@@ -1300,41 +1300,26 @@ async function installLocalCopy(source, stat, version) {
 async function syncSharedApp() {
   if (process.platform !== "win32" || !packagedApp()) return false;
   try {
-    fs.mkdirSync(LOCAL_DIR, { recursive: true });
-    const running = runningExe();
-    const shared = await sharedPackage();
-    const stamp = readStamp();
-    const mine = app.getVersion();
-    const sharedVersionNumber = shared ? await sharedVersion(shared.stat, stamp) : "";
-    const localVersion = stamp?.version || "";
-    if (!shared) {
-      return adoptRunning(running, mine, localVersion);
-    }
-    const sharedIsNewer = Boolean(sharedVersionNumber && versionIsNewer(sharedVersionNumber, mine));
-    const sharedIsOlder = Boolean(sharedVersionNumber && versionIsNewer(mine, sharedVersionNumber));
-    if (!sharedIsNewer || sharedIsOlder) return adoptRunning(running, mine, localVersion);
-    if (sameFile(running, LOCAL_EXE)) {
-      const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
-      await fs.promises.copyFile(SHARED_EXE, next);
-      writeStamp(shared.stat, sharedVersionNumber);
-      void pinShortcut(LOCAL_EXE);
-      await refreshDesktopCopy(SHARED_EXE);
-      swapAndLaunch(next, LOCAL_EXE);
-      app.exit(0);
-      return true;
-    }
-    await installLocalCopy(SHARED_EXE, shared.stat, sharedVersionNumber);
-    void pinShortcut(LOCAL_EXE);
-    await refreshDesktopCopy(LOCAL_EXE);
-    if (!sameFile(running, LOCAL_EXE)) {
-      launchExe(LOCAL_EXE);
-      app.exit(0);
-      return true;
-    }
-    return false;
+    // Stay on the file that was opened. Starting another copy is what put 1.0.69 back on screen.
+    void pinShortcut(runningExe());
   } catch {
-    return false;
+    // A shortcut can be fixed later. It must not stop the desk opening.
   }
+  return false;
+}
+
+function forgetSavedScreen() {
+  const roaming = process.env.APPDATA || "";
+  const dirs = [
+    path.join(LOCAL_DIR, "runtime", "Service Worker"),
+    path.join(LOCAL_DIR, "runtime", "Cache"),
+    path.join(LOCAL_DIR, "runtime", "Code Cache"),
+    path.join(LOCAL_DIR, "runtime", "GPUCache"),
+    roaming && path.join(roaming, "True Desk"),
+    roaming && path.join(roaming, "TrueDesk"),
+    roaming && path.join(roaming, "true-desk"),
+  ].filter(Boolean);
+  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
 }
 
 function adoptRunning(running, mine, localVersion) {
@@ -1382,6 +1367,7 @@ async function showDesk(window) {
 }
 
 app.whenReady().then(async () => {
+  forgetSavedScreen();
   const { window, splash } = createWindow();
   const ready = (async () => {
     await startServer();
@@ -1394,7 +1380,7 @@ app.whenReady().then(async () => {
     await ready;
     await clearOldScreen(window);
     await showDesk(window);
-    void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : runningExe());
+    void pinShortcut(runningExe());
   } catch (error) {
     const current = window.webContents.getURL();
     if (current.startsWith(`http://127.0.0.1:${PORT}/`) && loadFailed(error)) return;
