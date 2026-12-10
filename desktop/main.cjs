@@ -2,23 +2,63 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
+const net = require("net");
 const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("disable-features", "ServiceWorker");
 
 const APPLICATION = "Y:\\accounts\\Tools\\Task application";
 const LOCAL_DIR = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "TrueDesk");
 app.setPath("userData", path.join(LOCAL_DIR, "runtime"));
 
-const PORT = 4173;
+let PORT = 4173;
 const SHEET = /\.(xlsx|xlsm|xlsb|xls|csv)$/i;
 
 function serverEntry() {
   const packed = path.join(process.resourcesPath, "app-server", "server", "index.mjs");
   const local = path.join(__dirname, "..", ".output", "server", "index.mjs");
   return fs.existsSync(packed) ? packed : local;
+}
+
+function portIsFree(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.unref();
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => {
+      probe.close(() => resolve(true));
+    });
+  });
+}
+
+// The remote desktop is one computer shared by the whole team. Port 4173 can
+// belong to somebody else's already-open True Desk, so never reuse a busy port.
+async function claimDeskPort() {
+  for (let port = 4173; port < 4373; port += 1) {
+    if (await portIsFree(port)) return port;
+  }
+  throw new Error("True Desk could not find a free port on this computer.");
+}
+
+function readUrl(url) {
+  return new Promise((resolve) => {
+    const request = http.get(url, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => {
+        if (body.length < 200) body += chunk;
+      });
+      response.on("end", () => resolve({ status: response.statusCode || 0, body: body.trim() }));
+    });
+    request.setTimeout(2000, () => {
+      request.destroy();
+      resolve(null);
+    });
+    request.on("error", () => resolve(null));
+  });
 }
 
 async function startServer() {
@@ -35,15 +75,14 @@ async function startServer() {
 function waitForDesk() {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const tick = () => {
-      const request = http.get(`http://127.0.0.1:${PORT}/`, (response) => {
-        response.resume();
+    const tick = async () => {
+      const marker = await readUrl(`http://127.0.0.1:${PORT}/desk-build.txt`);
+      if (marker && marker.status === 200 && marker.body.split(/\s+/)[0] === app.getVersion()) {
         resolve();
-      });
-      request.on("error", () => {
-        if (Date.now() - started > 40000) reject(new Error("True Desk did not start."));
-        else setTimeout(tick, 100);
-      });
+        return;
+      }
+      if (Date.now() - started > 40000) reject(new Error("True Desk did not start."));
+      else setTimeout(tick, 150);
     };
     tick();
   });
@@ -51,7 +90,7 @@ function waitForDesk() {
 
 function openingFile() {
   const file = path.join(app.getPath("temp"), "truedesk-opening.html");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>True Desk</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0}</style></head><body><p>Opening True Desk…</p></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>True Desk ${app.getVersion()}</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0}</style></head><body><p>Opening True Desk ${app.getVersion()}…</p></body></html>`;
   fs.writeFileSync(file, html);
   return file;
 }
@@ -1368,6 +1407,13 @@ async function showDesk(window) {
 
 app.whenReady().then(async () => {
   forgetSavedScreen();
+  try {
+    PORT = await claimDeskPort();
+  } catch (error) {
+    dialog.showErrorBox("True Desk could not start", error instanceof Error ? error.message : String(error));
+    app.quit();
+    return;
+  }
   const { window, splash } = createWindow();
   const ready = (async () => {
     await startServer();
