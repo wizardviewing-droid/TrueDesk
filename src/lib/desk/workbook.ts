@@ -180,6 +180,7 @@ export function buildWorkbook(data: DeskData): Uint8Array {
       { key: "savedAt", value: new Date().toISOString() },
       { key: "removedUsers", value: JSON.stringify(data.removedUsers ?? []) },
       { key: "absenceClears", value: JSON.stringify(data.absenceClears ?? []) },
+      { key: "completionsPath", value: data.completionsPath ?? "" },
     ],
     ["key", "value"],
   );
@@ -371,8 +372,9 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
   } catch {
     absenceClears = [];
   }
+  const completionsPath = text(sheetRows(wb, "Meta").find((row) => text(row.key) === "completionsPath")?.value) || undefined;
   const gone = new Set(removedUsers.map((item) => item.id));
   const liveUsers = users.filter((user) => !gone.has(user.id));
 
-  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, memos, absences, absenceClears, removedUsers };
+  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, memos, absences, absenceClears, completionsPath, removedUsers };
 }

@@ -163,6 +163,26 @@ ipcMain.handle("letters-list", async (_event, root) => {
   return found;
 });
 
+ipcMain.handle("list-packs", async (_event, folder) => {
+  const base = assertDeskPath(folder);
+  let entries = [];
+  try {
+    entries = await fs.promises.readdir(base, { withFileTypes: true });
+  } catch (error) {
+    throw new Error(error instanceof Error ? error.message : "That folder could not be read.");
+  }
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !entry.name.startsWith("~$"))
+    .map((entry) => ({ name: entry.name, path: path.join(base, entry.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
+});
+
+ipcMain.handle("open-folder", async (_event, folder) => {
+  const target = assertDeskPath(folder);
+  const error = await shell.openPath(target);
+  if (error) throw new Error(error);
+});
+
 ipcMain.handle("letters-dir", async (_event, folder) => {
   const base = assertDeskPath(folder);
   const found = [];

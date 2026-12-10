@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld("trueDesk", {
   saveSheet: (payload) => ipcRenderer.invoke("save-sheet", payload),
   lettersList: (root) => ipcRenderer.invoke("letters-list", root),
   lettersDir: (folder) => ipcRenderer.invoke("letters-dir", folder),
+  listPacks: (folder) => ipcRenderer.invoke("list-packs", folder),
+  openFolder: (folder) => ipcRenderer.invoke("open-folder", folder),
   lettersWrite: (payload) => ipcRenderer.invoke("letters-write", payload),
   lettersRename: (payload) => ipcRenderer.invoke("letters-rename", payload),
   lettersDelete: (payload) => ipcRenderer.invoke("letters-delete", payload),

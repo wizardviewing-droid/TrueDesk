@@ -132,6 +132,7 @@ type State = {
   removeTeamMemo: (id: string) => void;
   setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind) => void;
   clearAbsence: (userId: string, date: string) => void;
+  setCompletionsPath: (path: string) => void;
   attachFiles: (taskId: string, files: File[], quiet?: boolean) => Promise<void>;
   addFilesAsTasks: (files: File[], date?: string) => Promise<void>;
   downloadAttachment: (id: string, mail?: boolean) => Promise<void>;
@@ -1131,6 +1132,16 @@ export const useDesk = create<State>((set, get) => {
         const person = data.users.find((item) => item.id === userId);
         log(data, actor.id, `${actor.name} cleared ${person?.name ?? "a colleague"}'s day off on ${date}.`);
       });
+    },
+    setCompletionsPath: (path) => {
+      const folder = path.trim();
+      if (!folder) return;
+      const user = get().user;
+      edit((data) => {
+        data.completionsPath = folder;
+        if (user) log(data, user.id, `${user.name} set the completions folder.`);
+      });
+      get().showToast("Completions folder saved for every desk.");
     },
     attachFiles: async (taskId, files, quiet = false) => {
       const user = get().user;

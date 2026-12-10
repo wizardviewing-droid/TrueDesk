@@ -323,6 +323,11 @@ export function applySharedPaths(local: DeskData, shared: DeskData): boolean {
     tool.lookups = remote.lookups.map((item) => ({ ...item }));
     changed = true;
   }
+  const remotePath = shared.completionsPath?.trim() ?? "";
+  if (remotePath && remotePath !== (local.completionsPath?.trim() ?? "")) {
+    local.completionsPath = remotePath;
+    changed = true;
+  }
   return changed;
 }
 

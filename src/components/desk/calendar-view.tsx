@@ -1,9 +1,12 @@
 import { format } from "date-fns";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderOpen, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { cx } from "@/lib/cx";
+import { useCompletionPacks } from "@/components/desk/completions-view";
 import { TaskActions } from "@/components/desk/task-actions";
+import { cx } from "@/lib/cx";
+import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
+import { openFolder } from "@/lib/desk/desktop";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -17,6 +20,8 @@ export function CalendarView() {
   const openTask = useDesk((s) => s.openTask);
   const openViewer = useDesk((s) => s.openViewer);
   const openCompose = useDesk((s) => s.openCompose);
+  const showToast = useDesk((s) => s.showToast);
+  const packs = useCompletionPacks(completionsFolder(data?.completionsPath));
   const [cursor, setCursor] = useState(() => new Date());
   const [selected, setSelected] = useState(todayISO());
   const days = useMemo(() => {
@@ -76,6 +81,7 @@ export function CalendarView() {
             const items = onDay(iso);
             const holiday = holidayOn(iso);
             const away = (data.absences ?? []).filter((item) => item.date === iso && data.users.some((person) => person.id === item.userId && seesColleague(user, person)));
+            const packCount = packs.packs.filter((pack) => pack.date === iso).length;
             return (
               <div
                 key={iso}
@@ -110,6 +116,7 @@ export function CalendarView() {
                   );
                 })}
                 {away.length > 2 ? <p className="px-1 text-[10px] text-muted">+{away.length - 2} off</p> : null}
+                {packCount ? <p className="truncate px-1 text-[10px] font-semibold leading-tight text-navy">{packCount} completion{packCount === 1 ? "" : "s"}</p> : null}
                 <div className="mt-1 hidden flex-col gap-1 md:flex">
                   {items.slice(0, 3).map((task) => (
                     <button
@@ -152,12 +159,36 @@ export function CalendarView() {
                 </p>
               );
             })}
+            {packs.packs.some((pack) => pack.date === selected) ? (
+              <p className="text-sm font-semibold text-navy">{packs.packs.filter((pack) => pack.date === selected).length} completions</p>
+            ) : null}
           </div>
           <button type="button" className="btn btn-gold" onClick={() => openCompose(selected)}>
             <Plus className="size-4" aria-hidden="true" />
             Add
           </button>
         </div>
+        {packs.packs.some((pack) => pack.date === selected) ? (
+          <ul className="border-b border-line">
+            {packs.packs.filter((pack) => pack.date === selected).map((pack) => (
+              <li key={pack.path}>
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm font-medium text-navy"
+                  onClick={() => {
+                    void openFolder(pack.path).catch((reason: unknown) => {
+                      showToast(reason instanceof Error ? reason.message : "That folder could not be opened.");
+                    });
+                  }}
+                >
+                  <FolderOpen className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{pack.name}</span>
+                  <span className="ml-auto text-xs text-muted">Open</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {selectedTasks.length === 0 ? (
           <p className="px-4 py-8 text-sm text-muted">Nothing on this day. Drop a file on the date, or add a task.</p>
         ) : (

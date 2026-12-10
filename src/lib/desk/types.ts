@@ -171,6 +171,7 @@ export type DeskData = {
   memos?: TeamMemo[];
   absences?: Absence[];
   absenceClears?: AbsenceClear[];
+  completionsPath?: string;
   removedTasks?: string[];
   removedMemos?: string[];
   removedUsers?: { id: string; username: string }[];

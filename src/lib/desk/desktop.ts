@@ -7,6 +7,8 @@ type DesktopApi = {
   saveSheet?: (payload: { name: string; base64: string }) => Promise<string>;
   lettersList?: (root: string) => Promise<{ name: string; path: string; year: string; month: string }[]>;
   lettersDir?: (folder: string) => Promise<{ name: string; path: string }[]>;
+  listPacks?: (folder: string) => Promise<{ name: string; path: string }[]>;
+  openFolder?: (folder: string) => Promise<void>;
   lettersWrite?: (payload: { root: string; year?: string; month?: string; name?: string; filePath?: string; base64: string }) => Promise<string>;
   lettersRename?: (payload: { root: string; filePath: string }) => Promise<string>;
   lettersDelete?: (payload: { root: string; filePath: string }) => Promise<string>;
@@ -75,6 +77,18 @@ export async function listFolder(folder: string): Promise<{ name: string; path: 
   const api = desktopApi();
   if (!api?.lettersDir) return [];
   return api.lettersDir(folder);
+}
+
+export async function listPackFolders(folder: string): Promise<{ name: string; path: string }[]> {
+  const api = desktopApi();
+  if (!api?.listPacks) throw new Error("Open the Windows app to read the completions folder.");
+  return api.listPacks(folder);
+}
+
+export async function openFolder(folder: string): Promise<void> {
+  const api = desktopApi();
+  if (!api?.openFolder) throw new Error("Open the Windows app to open that folder.");
+  await api.openFolder(folder);
 }
 
 export async function deleteSavedSheet(folder: string, filePath: string): Promise<void> {
