@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import { create } from "zustand";
 import { nextRepeatDate, nextWorkingDay, onWorkingDay, parseISODate, todayISO } from "@/lib/desk/dates";
+import { absenceMessage, coverTasks, datesBetween } from "@/lib/desk/absence";
 import {
   addColleague,
   bootVault,
@@ -38,6 +39,7 @@ import {
   withdrawTask,
 } from "@/lib/desk/storage";
 import type {
+  AbsenceKind,
   CustomMode,
   DeskData,
   DeskTool,
@@ -52,7 +54,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { canDeleteTask, groupRole, isAssignGroup, remindMinutes, roleLabel, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
+import { canDeleteTask, canMarkSick, groupRole, isAssignGroup, remindMinutes, roleLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -128,6 +130,8 @@ type State = {
   addTeamMemoFiles: (files: File[], label: string, team: TeamMemo["team"]) => Promise<void>;
   setMemoLabel: (id: string, label: string) => void;
   removeTeamMemo: (id: string) => void;
+  setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind) => void;
+  clearAbsence: (userId: string, date: string) => void;
   attachFiles: (taskId: string, files: File[], quiet?: boolean) => Promise<void>;
   addFilesAsTasks: (files: File[], date?: string) => Promise<void>;
   downloadAttachment: (id: string, mail?: boolean) => Promise<void>;
@@ -197,6 +201,48 @@ function enqueue(reason: "auto" | "manual" | "checkpoint" | "close"): Promise<vo
   return run;
 }
 
+function stampAbsenceNotices(data: DeskData, person: User, kind: AbsenceKind, date: string) {
+  if (!data.notices) data.notices = [];
+  const count = coverTasks(data.tasks, person.id, date).length;
+  const message = absenceMessage(person.name, kind, count);
+  for (const viewer of data.users) {
+    if (viewer.id === person.id || !seesColleague(viewer, person)) continue;
+    const id = `off:${viewer.id}:${person.id}:${date}`;
+    if (data.notices.some((notice) => notice.id === id)) continue;
+    data.notices.unshift({
+      id,
+      userId: viewer.id,
+      message,
+      at: new Date().toISOString(),
+      read: false,
+      kind: "absence",
+    });
+  }
+}
+
+function ensureAbsenceNotices(data: DeskData, user: User): boolean {
+  const today = todayISO();
+  if (!data.notices) data.notices = [];
+  let added = false;
+  for (const absence of data.absences ?? []) {
+    if (absence.date !== today || absence.userId === user.id) continue;
+    const person = data.users.find((item) => item.id === absence.userId);
+    if (!person || !seesColleague(user, person)) continue;
+    const id = `off:${user.id}:${person.id}:${today}`;
+    if (data.notices.some((notice) => notice.id === id)) continue;
+    data.notices.unshift({
+      id,
+      userId: user.id,
+      message: absenceMessage(person.name, absence.kind, coverTasks(data.tasks, person.id, today).length),
+      at: new Date().toISOString(),
+      read: false,
+      kind: "absence",
+    });
+    added = true;
+  }
+  return added;
+}
+
 function settleTeamTasks(data: DeskData): boolean {
   let changed = false;
   const now = new Date().toISOString();
@@ -226,15 +272,16 @@ async function pullShared(force = false): Promise<number> {
   const fromProfiles = await adoptProfileFolders(next);
   const settled = settleTeamTasks(next);
   const signedIn = api().user;
+  const noted = signedIn ? ensureAbsenceNotices(next, signedIn) : false;
   const fresh = signedIn ? next.users.find((item) => item.id === signedIn.id) : undefined;
   const added = next.users.length - latest.users.length;
-  if (!paths && !work && !fromFile && fromProfiles === 0 && !settled) return Math.max(0, added);
+  if (!paths && !work && !fromFile && fromProfiles === 0 && !settled && !noted) return Math.max(0, added);
   rememberTasks(next);
   useDesk.setState({
     data: next,
     user: fresh && signedIn ? { ...signedIn, name: fresh.name, role: fresh.role, team: fresh.team, job: fresh.job } : signedIn,
   });
-  if (added > 0 || settled) void enqueue("auto");
+  if (added > 0 || settled || noted) void enqueue("auto");
   return Math.max(0, added);
 }
 
@@ -445,6 +492,7 @@ export const useDesk = create<State>((set, get) => {
         });
         if (restored && data && data !== restored.data) void enqueue("auto");
         if (data) rememberTasks(data);
+        if (data && restored?.user && ensureAbsenceNotices(data, restored.user)) void enqueue("auto");
         void pullInbox();
         if (!checkpoint) {
           checkpoint = window.setInterval(() => {
@@ -486,6 +534,7 @@ export const useDesk = create<State>((set, get) => {
       const tools = await readSharedTools();
       if (tools) applySharedPaths(data, tools);
       if (settleTeamTasks(data)) void enqueue("auto");
+      if (ensureAbsenceNotices(data, result.user)) void enqueue("auto");
       set({ user: result.user, data, view: "today", editorId: null, pins: loadPins(result.user.username), phase: "saved" });
       if (data !== result.data) void enqueue("auto");
       rememberTasks(data);
@@ -1019,6 +1068,69 @@ export const useDesk = create<State>((set, get) => {
         log(data, user.id, `${user.name} removed a team memo.`);
       });
       if (fileId) void discardAttachment(fileId);
+    },
+    setAbsence: (userId, from, to, kind) => {
+      const actor = get().user;
+      const person = get().data?.users.find((item) => item.id === userId);
+      if (!actor || !person) return;
+      if (kind === "holiday" && person.id !== actor.id) {
+        get().showToast("You can only book your own holiday.");
+        return;
+      }
+      if (kind === "sick" && !canMarkSick(actor, person)) {
+        get().showToast("You can only mark your own team as sick.");
+        return;
+      }
+      const dates = datesBetween(from, to || from);
+      if (!dates) {
+        get().showToast("Book up to two months at a time.");
+        return;
+      }
+      if (!dates.length) return;
+      const today = todayISO();
+      edit((data) => {
+        if (!data.absences) data.absences = [];
+        if (!data.absenceClears) data.absenceClears = [];
+        const now = new Date().toISOString();
+        for (const date of dates) {
+          const key = `${person.id}:${date}`;
+          data.absenceClears = data.absenceClears.filter((item) => item.key !== key);
+          data.absences = data.absences.filter((item) => item.userId !== person.id || item.date !== date);
+          data.absences.push({
+            id: crypto.randomUUID(),
+            userId: person.id,
+            date,
+            kind,
+            setBy: actor.id,
+            createdAt: now,
+          });
+          if (date === today) stampAbsenceNotices(data, person, kind, date);
+        }
+        const span = dates.length === 1 ? dates[0] : `${dates[0]} to ${dates[dates.length - 1]}`;
+        log(data, actor.id, `${actor.name} marked ${person.name} ${kind === "sick" ? "off sick" : "on holiday"} for ${span}.`);
+      });
+      get().showToast(dates.length === 1 ? "Day saved." : `${dates.length} days saved.`);
+    },
+    clearAbsence: (userId, date) => {
+      const actor = get().user;
+      if (!actor) return;
+      if (actor.role !== "manager" && actor.id !== userId) {
+        get().showToast("Only a manager, or that person, can take the day off.");
+        return;
+      }
+      edit((data) => {
+        const existing = (data.absences ?? []).some((item) => item.userId === userId && item.date === date);
+        if (!existing) return;
+        data.absences = (data.absences ?? []).filter((item) => item.userId !== userId || item.date !== date);
+        if (!data.absenceClears) data.absenceClears = [];
+        const key = `${userId}:${date}`;
+        data.absenceClears = data.absenceClears.filter((item) => item.key !== key);
+        data.absenceClears.push({ key, at: new Date().toISOString() });
+        data.absenceClears = data.absenceClears.slice(-400);
+        data.notices = (data.notices ?? []).filter((notice) => !notice.id.endsWith(`:${userId}:${date}`));
+        const person = data.users.find((item) => item.id === userId);
+        log(data, actor.id, `${actor.name} cleared ${person?.name ?? "a colleague"}'s day off on ${date}.`);
+      });
     },
     attachFiles: async (taskId, files, quiet = false) => {
       const user = get().user;

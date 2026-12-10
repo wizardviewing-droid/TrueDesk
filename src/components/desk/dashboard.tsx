@@ -1,11 +1,12 @@
 import { format } from "date-fns";
-import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, Paperclip, StickyNote, Table, Users, Wrench } from "lucide-react";
+import { AlertTriangle, Calculator, CalendarDays, ChevronRight, CircleCheck, ClipboardList, Coins, Paperclip, StickyNote, Table, Umbrella, Users, Wrench } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
+import { HolidaysView } from "@/components/desk/holidays-view";
 import { cx } from "@/lib/cx";
 import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk/dates";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, memoTeamFor, onMyDesk, scheduleLabel, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
+import { assigneeLabel, memoTeamFor, onMyDesk, scheduleLabel, seesColleague, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 type TeamScreen = "menu" | "memos" | "today" | "tomorrow" | "done" | "overdue" | "later";
@@ -44,7 +45,13 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
   const [teamScreen, setTeamScreen] = useState<TeamScreen>("menu");
+  const [holidayOpen, setHolidayOpen] = useState(false);
   const [teamDay, setTeamDay] = useState("");
+  useEffect(() => {
+    const open = () => setHolidayOpen(true);
+    window.addEventListener("truedesk-cover", open);
+    return () => window.removeEventListener("truedesk-cover", open);
+  }, []);
   if (!data || !user) return null;
 
   const today = todayISO();
@@ -83,6 +90,8 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const who = (task: Task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users);
   const filesFor = (id: string) => data.attachments.filter((file) => file.taskId === id);
 
+  const offToday = (data.absences ?? []).filter((item) => item.date === today && data.users.some((person) => person.id === item.userId && seesColleague(user, person))).length;
+
   function pick(next: Lens) {
     setLens((current) => (current === next ? "all" : next));
   }
@@ -108,17 +117,18 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         </div>
       </header>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-4">
         <Jump icon={CalendarDays} label="Calendar" tone="gold" onClick={() => setView("calendar")} />
         <Jump icon={Wrench} label="Tools" tone="lilac" onClick={() => setView("tools")} />
         <Jump icon={Table} label="My work list" tone="sky" onClick={() => setView("register")} />
+        <Jump icon={Umbrella} label={offToday ? `Holidays · ${offToday} off` : "Holidays"} tone="gold" onClick={() => setHolidayOpen(true)} />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Today's outstanding tasks" value={mine.todayOpen.length} tone="sky" icon={ClipboardList} active={board === "mine" && lens === "open"} onClick={() => { setBoard("mine"); pick("open"); }} />
-        <Stat label="Overdue tasks" value={mine.overdue.length} tone="coral" icon={AlertTriangle} active={board === "mine" && lens === "overdue"} onClick={() => { setBoard("mine"); pick("overdue"); }} />
-        <Stat label="Today's completed" value={mine.done.length} tone="sage" icon={CircleCheck} active={board === "mine" && lens === "done"} onClick={() => { setBoard("mine"); pick("done"); }} />
-        <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team"} onClick={() => { setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
+        <Stat label="Today's outstanding tasks" value={mine.todayOpen.length} tone="sky" icon={ClipboardList} active={board === "mine" && lens === "open" && !holidayOpen} onClick={() => { setHolidayOpen(false); setBoard("mine"); pick("open"); }} />
+        <Stat label="Overdue tasks" value={mine.overdue.length} tone="coral" icon={AlertTriangle} active={board === "mine" && lens === "overdue" && !holidayOpen} onClick={() => { setHolidayOpen(false); setBoard("mine"); pick("overdue"); }} />
+        <Stat label="Today's completed" value={mine.done.length} tone="sage" icon={CircleCheck} active={board === "mine" && lens === "done" && !holidayOpen} onClick={() => { setHolidayOpen(false); setBoard("mine"); pick("done"); }} />
+        <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team" && !holidayOpen} onClick={() => { setHolidayOpen(false); setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
       </div>
 
       {pending.length ? (
@@ -145,7 +155,9 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         </section>
       ) : null}
 
-      {board === "mine" ? (
+      {holidayOpen ? (
+        <HolidaysView onBack={() => setHolidayOpen(false)} />
+      ) : board === "mine" ? (
         <TaskPanel title={yourTitle} tasks={mine.tasks} today={today} files={(id) => data.attachments.filter((file) => file.taskId === id)} empty={lens === "done" ? "Nothing completed today." : "Nothing on your desk."} onOpen={openTask} onFile={openViewer} />
       ) : (
         <div className="grid gap-4">

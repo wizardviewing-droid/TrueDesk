@@ -248,10 +248,12 @@ export function Shell() {
           </div>
         ) : null}
         {unread.map((notice) => (
-          <div key={notice.id} className={cx("flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-navy", notice.kind === "desk" ? "bg-gold" : "bg-coral-soft")}>
+          <div key={notice.id} className={cx("flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-navy", notice.kind === "rejected" ? "bg-coral-soft" : "bg-gold")}>
             <p className="font-semibold">{notice.message}</p>
             <span className="flex gap-2">
-              {notice.taskId ? (
+              {notice.kind === "absence" ? (
+                <button type="button" className="btn btn-navy" onClick={() => { setView("today"); window.dispatchEvent(new Event("truedesk-cover")); }}>See the tasks</button>
+              ) : notice.taskId ? (
                 <button type="button" className="btn btn-navy" onClick={() => openTask(notice.taskId ?? null)}>Open task</button>
               ) : null}
               <button type="button" className="btn btn-ghost" onClick={() => dismissNotice(notice.id)}>OK</button>

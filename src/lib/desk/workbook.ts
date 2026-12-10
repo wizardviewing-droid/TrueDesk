@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import type {
   Activity,
+  Absence,
   Attachment,
   CustomMode,
   DeskData,
@@ -120,6 +121,19 @@ export function buildWorkbook(data: DeskData): Uint8Array {
   );
   addSheet(
     wb,
+    "Absences",
+    (data.absences ?? []).map((item) => ({
+      id: item.id,
+      userId: item.userId,
+      date: item.date,
+      kind: item.kind,
+      setBy: item.setBy,
+      createdAt: item.createdAt,
+    })),
+    ["id", "userId", "date", "kind", "setBy", "createdAt"],
+  );
+  addSheet(
+    wb,
     "Tools",
     data.tools.map((tool) => ({
       id: tool.id,
@@ -153,7 +167,7 @@ export function buildWorkbook(data: DeskData): Uint8Array {
       message: item.message,
       at: item.at,
       read: item.read ? "yes" : "",
-      kind: item.kind === "desk" ? "desk" : "rejected",
+      kind: item.kind === "desk" || item.kind === "absence" ? item.kind : "rejected",
     })),
     ["id", "userId", "taskId", "message", "at", "read", "kind"],
   );
@@ -165,6 +179,7 @@ export function buildWorkbook(data: DeskData): Uint8Array {
       { key: "firm", value: "True Solicitors LLP" },
       { key: "savedAt", value: new Date().toISOString() },
       { key: "removedUsers", value: JSON.stringify(data.removedUsers ?? []) },
+      { key: "absenceClears", value: JSON.stringify(data.absenceClears ?? []) },
     ],
     ["key", "value"],
   );
@@ -263,6 +278,20 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
     })
     .filter((memo) => memo.id && (memo.body || memo.fileId));
 
+  const absences: Absence[] = sheetRows(wb, "Absences")
+    .map((row) => {
+      const kind = text(row.kind) === "sick" ? "sick" : "holiday";
+      return {
+        id: text(row.id),
+        userId: text(row.userId),
+        date: text(row.date),
+        kind: kind as Absence["kind"],
+        setBy: text(row.setBy),
+        createdAt: text(row.createdAt),
+      };
+    })
+    .filter((item) => item.id && item.userId && item.date);
+
   const tools: DeskTool[] = sheetRows(wb, "Tools")
     .map((row) => {
       const kind = text(row.kind) as ToolKind;
@@ -314,7 +343,7 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
       message: text(row.message),
       at: text(row.at),
       read: text(row.read) === "yes",
-      kind: text(row.kind) === "desk" ? ("desk" as const) : ("rejected" as const),
+      kind: text(row.kind) === "desk" ? ("desk" as const) : text(row.kind) === "absence" ? ("absence" as const) : ("rejected" as const),
     }))
     .filter((item) => item.id && item.userId && item.message);
 
@@ -330,8 +359,20 @@ export function parseWorkbook(bytes: ArrayBuffer | Uint8Array): DeskData {
   } catch {
     removedUsers = [];
   }
+  let absenceClears: { key: string; at: string }[] = [];
+  const clears = sheetRows(wb, "Meta").find((row) => text(row.key) === "absenceClears");
+  try {
+    const parsed = JSON.parse(text(clears?.value) || "[]") as { key?: string; at?: string }[];
+    if (Array.isArray(parsed)) {
+      absenceClears = parsed
+        .map((item) => ({ key: text(item?.key), at: text(item?.at) }))
+        .filter((item) => item.key && item.at);
+    }
+  } catch {
+    absenceClears = [];
+  }
   const gone = new Set(removedUsers.map((item) => item.id));
   const liveUsers = users.filter((user) => !gone.has(user.id));
 
-  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, memos, removedUsers };
+  return { users: liveUsers, tasks, notes, attachments, tools, activity, notices, memos, absences, absenceClears, removedUsers };
 }

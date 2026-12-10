@@ -247,6 +247,33 @@ export function adoptIncoming(local: DeskData, shared: DeskData): boolean {
       changed = true;
     }
   }
+  if (!local.absences) local.absences = [];
+  if (!local.absenceClears) local.absenceClears = [];
+  const clears = new Map<string, string>();
+  for (const item of [...local.absenceClears, ...(shared.absenceClears ?? [])]) {
+    if (!item?.key || !item.at) continue;
+    const prev = clears.get(item.key);
+    if (!prev || item.at > prev) clears.set(item.key, item.at);
+  }
+  const byKey = new Map(local.absences.map((item) => [`${item.userId}:${item.date}`, item]));
+  for (const absence of shared.absences ?? []) {
+    if (!absence?.userId || !absence.date) continue;
+    const key = `${absence.userId}:${absence.date}`;
+    const mine = byKey.get(key);
+    if (!mine || (absence.createdAt || "") > (mine.createdAt || "")) {
+      byKey.set(key, structuredClone(absence));
+      changed = true;
+    }
+  }
+  const keptAbsences = [...byKey.entries()].filter(([key, absence]) => {
+    const cleared = clears.get(key);
+    return !(cleared && cleared >= (absence.createdAt || ""));
+  });
+  if (keptAbsences.length !== local.absences.length) changed = true;
+  local.absences = keptAbsences.map(([, absence]) => absence).sort((a, b) => a.date.localeCompare(b.date) || a.userId.localeCompare(b.userId));
+  const nextClears = [...clears.entries()].map(([key, at]) => ({ key, at })).slice(-400);
+  if (nextClears.length !== local.absenceClears.length) changed = true;
+  local.absenceClears = nextClears;
   return changed;
 }
 

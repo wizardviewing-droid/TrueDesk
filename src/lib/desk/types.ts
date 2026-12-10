@@ -126,7 +126,23 @@ export type Notice = {
   message: string;
   at: string;
   read: boolean;
-  kind?: "desk" | "rejected";
+  kind?: "desk" | "rejected" | "absence";
+};
+
+export type AbsenceKind = "holiday" | "sick";
+
+export type Absence = {
+  id: string;
+  userId: string;
+  date: string;
+  kind: AbsenceKind;
+  setBy: string;
+  createdAt: string;
+};
+
+export type AbsenceClear = {
+  key: string;
+  at: string;
 };
 
 export type MemoTeam = "all" | "client" | "office" | "manager";
@@ -153,6 +169,8 @@ export type DeskData = {
   activity: Activity[];
   notices: Notice[];
   memos?: TeamMemo[];
+  absences?: Absence[];
+  absenceClears?: AbsenceClear[];
   removedTasks?: string[];
   removedMemos?: string[];
   removedUsers?: { id: string; username: string }[];
@@ -210,6 +228,16 @@ export function memoTeamFor(role: Role): MemoTeam {
 export function seesMemo(team: MemoTeam, role: Role): boolean {
   if (team === "all") return true;
   return role === team;
+}
+
+export function seesColleague(viewer: { id: string; role: Role }, person: { id: string; role: Role }): boolean {
+  if (viewer.id === person.id) return true;
+  if (viewer.role === "manager") return true;
+  return viewer.role !== "user" && viewer.role === person.role;
+}
+
+export function canMarkSick(actor: { id: string; role: Role }, person: { id: string; role: Role }): boolean {
+  return seesColleague(actor, person);
 }
 
 export function teamMembers<T extends { id: string; role: Role }>(users: T[], assigneeId: string): T[] {

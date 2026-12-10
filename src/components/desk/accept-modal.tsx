@@ -133,7 +133,7 @@ export function DeskAlert() {
   const user = useDesk((s) => s.user);
   const dismissNotice = useDesk((s) => s.dismissNotice);
   const openTask = useDesk((s) => s.openTask);
-  const notice = data && user ? (data.notices ?? []).find((item) => item.userId === user.id && !item.read) : undefined;
+  const notice = data && user ? (data.notices ?? []).find((item) => item.userId === user.id && !item.read && item.kind !== "absence") : undefined;
   const pending = data && user ? data.tasks.some((task) => task.status === "pending" && task.assigneeId === user.id) : false;
 
   useEffect(() => {

@@ -59,6 +59,7 @@ export function buildSeed(): DeskData {
     activity: [],
     notices: [],
     memos: [],
+    absences: [],
   };
 }
 

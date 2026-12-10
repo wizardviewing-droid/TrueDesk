@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { TaskActions } from "@/components/desk/task-actions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
+import { assigneeLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
 export function CalendarView() {
   const data = useDesk((s) => s.data);
@@ -75,6 +75,7 @@ export function CalendarView() {
             const inMonth = day.getMonth() === cursor.getMonth();
             const items = onDay(iso);
             const holiday = holidayOn(iso);
+            const away = (data.absences ?? []).filter((item) => item.date === iso && data.users.some((person) => person.id === item.userId && seesColleague(user, person)));
             return (
               <div
                 key={iso}
@@ -100,6 +101,15 @@ export function CalendarView() {
                   </span>
                 </button>
                 {holiday ? <p className="truncate px-1 text-[10px] font-semibold leading-tight text-[#9a6b00]" title={holiday}>{holiday}</p> : null}
+                {away.slice(0, 2).map((item) => {
+                  const person = data.users.find((entry) => entry.id === item.userId);
+                  return (
+                    <p key={item.id} className={cx("truncate px-1 text-[10px] font-semibold leading-tight", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")} title={person?.name}>
+                      {person?.name.split(" ")[0] ?? "Off"} {item.kind === "sick" ? "sick" : "off"}
+                    </p>
+                  );
+                })}
+                {away.length > 2 ? <p className="px-1 text-[10px] text-muted">+{away.length - 2} off</p> : null}
                 <div className="mt-1 hidden flex-col gap-1 md:flex">
                   {items.slice(0, 3).map((task) => (
                     <button
@@ -134,6 +144,14 @@ export function CalendarView() {
           <div>
             <h2 className="font-semibold text-navy">{format(parseISODate(selected), "EEEE d MMMM")}</h2>
             {holidayOn(selected) ? <p className="text-sm font-semibold text-[#9a6b00]">{holidayOn(selected)}</p> : null}
+            {(data.absences ?? []).filter((item) => item.date === selected && data.users.some((person) => person.id === item.userId && seesColleague(user, person))).map((item) => {
+              const person = data.users.find((entry) => entry.id === item.userId);
+              return (
+                <p key={item.id} className={cx("text-sm font-semibold", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>
+                  {person?.name ?? "Someone"} is {item.kind === "sick" ? "off sick" : "on holiday"}
+                </p>
+              );
+            })}
           </div>
           <button type="button" className="btn btn-gold" onClick={() => openCompose(selected)}>
             <Plus className="size-4" aria-hidden="true" />
