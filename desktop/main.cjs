@@ -49,9 +49,11 @@ function waitForDesk() {
   });
 }
 
-function openingPage() {
+function openingFile() {
+  const file = path.join(app.getPath("temp"), "truedesk-opening.html");
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>True Desk</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0}</style></head><body><p>Opening True Desk…</p></body></html>`;
-  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+  fs.writeFileSync(file, html);
+  return file;
 }
 
 function createWindow() {
@@ -82,8 +84,8 @@ function createWindow() {
     event.preventDefault();
     void openMailto(url);
   });
-  void window.loadURL(openingPage());
-  return window;
+  const splash = window.loadFile(openingFile()).catch(() => {});
+  return { window, splash };
 }
 
 ipcMain.handle("pick-folder", async (_event, start) => {
@@ -1340,8 +1342,26 @@ function adoptRunning(running, mine, localVersion) {
   return false;
 }
 
+function loadFailed(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("(-3)") || message.includes("ERR_ABORTED");
+}
+
+async function showDesk(window) {
+  const url = `http://127.0.0.1:${PORT}/`;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await window.loadURL(url);
+      return;
+    } catch (error) {
+      if (!loadFailed(error) || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+}
+
 app.whenReady().then(async () => {
-  const window = createWindow();
+  const { window, splash } = createWindow();
   const ready = (async () => {
     await startServer();
     await waitForDesk();
@@ -1349,10 +1369,13 @@ app.whenReady().then(async () => {
   try {
     const updating = await syncSharedApp();
     if (updating) return;
+    await splash;
     await ready;
-    await window.loadURL(`http://127.0.0.1:${PORT}/`);
+    await showDesk(window);
     void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : runningExe());
   } catch (error) {
+    const current = window.webContents.getURL();
+    if (current.startsWith(`http://127.0.0.1:${PORT}/`) && loadFailed(error)) return;
     dialog.showErrorBox("True Desk could not start", error instanceof Error ? error.message : String(error));
     app.quit();
   }
