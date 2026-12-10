@@ -8,6 +8,18 @@ import { parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
 import { assigneeLabel, canMarkSick, seesColleague, type AbsenceKind, type AbsencePart } from "@/lib/desk/types";
 
+function DeleteHoliday({ open, onAsk, onCancel, onDelete }: { open: boolean; onAsk: () => void; onCancel: () => void; onDelete: () => void }) {
+  if (!open) {
+    return <button type="button" className="btn btn-ghost h-9 min-h-9 shrink-0 px-3" onClick={onAsk}>Delete</button>;
+  }
+  return (
+    <span className="flex shrink-0 gap-1">
+      <button type="button" className="btn btn-navy h-9 min-h-9 px-3" onClick={onDelete}>Are you sure?</button>
+      <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={onCancel}>Cancel</button>
+    </span>
+  );
+}
+
 export function HolidaysView({ onBack }: { onBack: () => void }) {
   const data = useDesk((s) => s.data);
   const user = useDesk((s) => s.user);
@@ -20,6 +32,7 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   const [pickingEnd, setPickingEnd] = useState(false);
   const [who, setWho] = useState(user?.id ?? "");
   const [part, setPart] = useState<AbsencePart>("full");
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const days = useMemo(() => {
     const start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const grid = new Date(start);
@@ -147,7 +160,15 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
                       <span className="block font-medium text-navy">{rangeLabel(range.from, range.to, range.part)}</span>
                       <span className={cx("text-sm", range.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>{range.kind === "sick" ? "Sick" : "Holiday"}</span>
                     </span>
-                    <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => clearAbsenceDates(user.id, range.dates)}>Delete</button>
+                    <DeleteHoliday
+                      open={confirmKey === `you:${range.kind}:${range.part}:${range.from}`}
+                      onAsk={() => setConfirmKey(`you:${range.kind}:${range.part}:${range.from}`)}
+                      onCancel={() => setConfirmKey(null)}
+                      onDelete={() => {
+                        clearAbsenceDates(user.id, range.dates);
+                        setConfirmKey(null);
+                      }}
+                    />
                   </li>
                 ))}
               </ul>
@@ -166,7 +187,15 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
                         <span className="block font-medium text-navy">{person.name}</span>
                         <span className={cx("text-sm", range.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>{rangeLabel(range.from, range.to, range.part)}</span>
                       </span>
-                      <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => clearAbsenceDates(person.id, range.dates)}>Delete</button>
+                      <DeleteHoliday
+                        open={confirmKey === `${person.id}:${range.kind}:${range.part}:${range.from}`}
+                        onAsk={() => setConfirmKey(`${person.id}:${range.kind}:${range.part}:${range.from}`)}
+                        onCancel={() => setConfirmKey(null)}
+                        onDelete={() => {
+                          clearAbsenceDates(person.id, range.dates);
+                          setConfirmKey(null);
+                        }}
+                      />
                     </li>
                   ))}
                 </ul>
