@@ -99,6 +99,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
 
   const offToday = (data.absences ?? []).filter((item) => item.date === today && data.users.some((person) => person.id === item.userId && seesColleague(user, person))).length;
   const completionsToday = packs.packs.filter((pack) => pack.date === today).length;
+  const completionsTomorrow = packs.packs.filter((pack) => pack.date === addDays(today, 1)).length;
 
   function pick(next: Lens) {
     setLens((current) => (current === next ? "all" : next));
@@ -137,7 +138,25 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         <Stat label="Overdue tasks" value={mine.overdue.length} tone="coral" icon={AlertTriangle} active={board === "mine" && lens === "overdue" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("overdue"); }} />
         <Stat label="Today's completed" value={mine.done.length} tone="sage" icon={CircleCheck} active={board === "mine" && lens === "done" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("done"); }} />
         <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
-        <Stat label="Completions today" value={completionsToday} tone="sky" icon={FolderOpen} active={completionsOpen} onClick={() => { setCompletionsOpen(true); setHolidayOpen(false); }} />
+        <button
+          type="button"
+          className={cx("relative flex min-h-20 items-center gap-3 overflow-hidden rounded-2xl bg-linear-to-r from-[#e7f3ff] to-[#d5e9fb] px-4 text-left shadow-sm", completionsOpen && "outline-2 outline-offset-2 outline-navy")}
+          aria-pressed={completionsOpen}
+          onClick={() => { setCompletionsOpen(true); setHolidayOpen(false); }}
+        >
+          <FolderOpen className="relative size-5 shrink-0 text-sky" aria-hidden="true" />
+          <span className="relative font-semibold text-navy">Completions</span>
+          <span className="relative ml-auto flex gap-4">
+            <span className="text-right">
+              <span className="block text-xs font-semibold text-navy">Today</span>
+              <span className="block text-3xl font-semibold tabular-nums text-sky">{completionsToday}</span>
+            </span>
+            <span className="text-right">
+              <span className="block text-xs font-semibold text-navy">Tomorrow</span>
+              <span className="block text-3xl font-semibold tabular-nums text-sky">{completionsTomorrow}</span>
+            </span>
+          </span>
+        </button>
       </div>
 
       {pending.length ? (
