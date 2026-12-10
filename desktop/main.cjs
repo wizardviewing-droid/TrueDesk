@@ -1336,15 +1336,70 @@ async function installLocalCopy(source, stat, version) {
   writeStamp(stat, version);
 }
 
+async function readSidecarVersion() {
+  const sidecar = path.join(APPLICATION, "version.txt");
+  try {
+    const text = await Promise.race([
+      fs.promises.readFile(sidecar, "utf8"),
+      new Promise((resolve) => setTimeout(() => resolve(""), 3000)),
+    ]);
+    return String(text || "").trim().split(/\s+/)[0] || "";
+  } catch {
+    return "";
+  }
+}
+
 async function syncSharedApp() {
   if (process.platform !== "win32" || !packagedApp()) return false;
+  const running = runningExe();
+  const mine = app.getVersion();
   try {
-    // Stay on the file that was opened. Starting another copy is what put 1.0.69 back on screen.
-    void pinShortcut(runningExe());
+    const shared = await sharedPackage();
+    if (!shared) {
+      void pinShortcut(running);
+      return false;
+    }
+    if (sameFile(running, SHARED_EXE)) {
+      void pinShortcut(SHARED_EXE);
+      return false;
+    }
+    const sidecar = await readSidecarVersion();
+    let sharedVer = sidecar && versionIsNewer(sidecar, mine) ? sidecar : "";
+    if (!sharedVer) {
+      sharedVer = String((await exeVersion(SHARED_EXE)) || "");
+      if (!sharedVer) sharedVer = sidecar;
+    }
+    if (sharedVer && versionIsNewer(mine, sharedVer)) {
+      void pinShortcut(running);
+      return false;
+    }
+    let newer = Boolean(sharedVer && versionIsNewer(sharedVer, mine));
+    if (!newer && !sharedVer) {
+      let runningStat = null;
+      try {
+        runningStat = fs.statSync(running);
+      } catch {
+        runningStat = null;
+      }
+      newer = Boolean(runningStat && shared.stat.mtimeMs > runningStat.mtimeMs + 2000 && shared.stat.size !== runningStat.size);
+    }
+    if (!newer) {
+      void pinShortcut(SHARED_EXE);
+      return false;
+    }
+    try {
+      fs.mkdirSync(LOCAL_DIR, { recursive: true });
+      writeStamp(shared.stat, sharedVer || mine);
+    } catch {
+      // The shared file can still be opened if the private note cannot be saved.
+    }
+    void pinShortcut(SHARED_EXE);
+    launchExe(SHARED_EXE);
+    app.exit(0);
+    return true;
   } catch {
-    // A shortcut can be fixed later. It must not stop the desk opening.
+    return false;
   }
-  return false;
 }
 
 function forgetSavedScreen() {
@@ -1408,6 +1463,8 @@ async function showDesk(window) {
 app.whenReady().then(async () => {
   forgetSavedScreen();
   try {
+    const updating = await syncSharedApp();
+    if (updating) return;
     PORT = await claimDeskPort();
   } catch (error) {
     dialog.showErrorBox("True Desk could not start", error instanceof Error ? error.message : String(error));
@@ -1420,13 +1477,10 @@ app.whenReady().then(async () => {
     await waitForDesk();
   })();
   try {
-    const updating = await syncSharedApp();
-    if (updating) return;
     await splash;
     await ready;
     await clearOldScreen(window);
     await showDesk(window);
-    void pinShortcut(runningExe());
   } catch (error) {
     const current = window.webContents.getURL();
     if (current.startsWith(`http://127.0.0.1:${PORT}/`) && loadFailed(error)) return;
