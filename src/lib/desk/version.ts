@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.75";
+export const APP_VERSION = "1.0.76";
 
 export function isNewerVersion(next: string, current: string): boolean {
   const parts = (value: string) => value.split(".").map((part) => Number.parseInt(part, 10) || 0);

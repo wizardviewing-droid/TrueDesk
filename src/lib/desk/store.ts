@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { create } from "zustand";
 import { nextRepeatDate, nextWorkingDay, onWorkingDay, parseISODate, todayISO } from "@/lib/desk/dates";
-import { absenceMessage, coverTasks, datesBetween } from "@/lib/desk/absence";
+import { absenceMessage, absencePart, coverTasks, datesBetween } from "@/lib/desk/absence";
 import {
   addColleague,
   bootVault,
@@ -130,8 +130,9 @@ type State = {
   addTeamMemoFiles: (files: File[], label: string, team: TeamMemo["team"]) => Promise<void>;
   setMemoLabel: (id: string, label: string) => void;
   removeTeamMemo: (id: string) => void;
-  setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind) => void;
+  setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind, part?: "full" | "morning" | "afternoon") => void;
   clearAbsence: (userId: string, date: string) => void;
+  clearAbsenceDates: (userId: string, dates: string[]) => void;
   setCompletionsPath: (path: string) => void;
   attachFiles: (taskId: string, files: File[], quiet?: boolean) => Promise<void>;
   addFilesAsTasks: (files: File[], date?: string) => Promise<void>;
@@ -202,10 +203,10 @@ function enqueue(reason: "auto" | "manual" | "checkpoint" | "close"): Promise<vo
   return run;
 }
 
-function stampAbsenceNotices(data: DeskData, person: User, kind: AbsenceKind, date: string) {
+function stampAbsenceNotices(data: DeskData, person: User, kind: AbsenceKind, date: string, part: "full" | "morning" | "afternoon" = "full") {
   if (!data.notices) data.notices = [];
   const count = coverTasks(data.tasks, person.id, date).length;
-  const message = absenceMessage(person.name, kind, count);
+  const message = absenceMessage(person.name, kind, count, part);
   for (const viewer of data.users) {
     if (viewer.id === person.id || !seesColleague(viewer, person)) continue;
     const id = `off:${viewer.id}:${person.id}:${date}`;
@@ -234,7 +235,7 @@ function ensureAbsenceNotices(data: DeskData, user: User): boolean {
     data.notices.unshift({
       id,
       userId: user.id,
-      message: absenceMessage(person.name, absence.kind, coverTasks(data.tasks, person.id, today).length),
+      message: absenceMessage(person.name, absence.kind, coverTasks(data.tasks, person.id, today).length, absencePart(absence.part)),
       at: new Date().toISOString(),
       read: false,
       kind: "absence",
@@ -1070,16 +1071,12 @@ export const useDesk = create<State>((set, get) => {
       });
       if (fileId) void discardAttachment(fileId);
     },
-    setAbsence: (userId, from, to, kind) => {
+    setAbsence: (userId, from, to, kind, part = "full") => {
       const actor = get().user;
       const person = get().data?.users.find((item) => item.id === userId);
       if (!actor || !person) return;
-      if (kind === "holiday" && person.id !== actor.id) {
-        get().showToast("You can only book your own holiday.");
-        return;
-      }
-      if (kind === "sick" && !canMarkSick(actor, person)) {
-        get().showToast("You can only mark your own team as sick.");
+      if (!canMarkSick(actor, person)) {
+        get().showToast("You can only book time off for your own team.");
         return;
       }
       const dates = datesBetween(from, to || from);
@@ -1102,13 +1099,15 @@ export const useDesk = create<State>((set, get) => {
             userId: person.id,
             date,
             kind,
+            part,
             setBy: actor.id,
             createdAt: now,
           });
-          if (date === today) stampAbsenceNotices(data, person, kind, date);
+          if (date === today) stampAbsenceNotices(data, person, kind, date, part);
         }
         const span = dates.length === 1 ? dates[0] : `${dates[0]} to ${dates[dates.length - 1]}`;
-        log(data, actor.id, `${actor.name} marked ${person.name} ${kind === "sick" ? "off sick" : "on holiday"} for ${span}.`);
+        const portion = part === "morning" ? " for the morning" : part === "afternoon" ? " for the afternoon" : "";
+        log(data, actor.id, `${actor.name} marked ${person.name} ${kind === "sick" ? "off sick" : "on holiday"}${portion} for ${span}.`);
       });
       get().showToast(dates.length === 1 ? "Day saved." : `${dates.length} days saved.`);
     },
@@ -1132,6 +1131,33 @@ export const useDesk = create<State>((set, get) => {
         const person = data.users.find((item) => item.id === userId);
         log(data, actor.id, `${actor.name} cleared ${person?.name ?? "a colleague"}'s day off on ${date}.`);
       });
+    },
+    clearAbsenceDates: (userId, dates) => {
+      const actor = get().user;
+      if (!actor) return;
+      if (actor.role !== "manager" && actor.id !== userId) {
+        get().showToast("Only a manager, or that person, can take the day off.");
+        return;
+      }
+      const unique = [...new Set(dates)].filter(Boolean);
+      if (!unique.length) return;
+      edit((data) => {
+        if (!data.absenceClears) data.absenceClears = [];
+        const now = new Date().toISOString();
+        for (const date of unique) {
+          const existing = (data.absences ?? []).some((item) => item.userId === userId && item.date === date);
+          if (!existing) continue;
+          data.absences = (data.absences ?? []).filter((item) => item.userId !== userId || item.date !== date);
+          const key = `${userId}:${date}`;
+          data.absenceClears = data.absenceClears.filter((item) => item.key !== key);
+          data.absenceClears.push({ key, at: now });
+          data.notices = (data.notices ?? []).filter((notice) => !notice.id.endsWith(`:${userId}:${date}`));
+        }
+        data.absenceClears = data.absenceClears.slice(-400);
+        const person = data.users.find((item) => item.id === userId);
+        log(data, actor.id, `${actor.name} removed ${person?.name ?? "a colleague"}'s booked time off.`);
+      });
+      get().showToast(unique.length === 1 ? "Holiday removed." : "Holiday removed.");
     },
     setCompletionsPath: (path) => {
       const folder = path.trim();

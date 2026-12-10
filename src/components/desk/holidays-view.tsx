@@ -3,22 +3,23 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
-import { coverTasks } from "@/lib/desk/absence";
+import { coverTasks, absencePart, bookedRanges, rangeLabel } from "@/lib/desk/absence";
 import { parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { assigneeLabel, canMarkSick, seesColleague, type AbsenceKind } from "@/lib/desk/types";
+import { assigneeLabel, canMarkSick, seesColleague, type AbsenceKind, type AbsencePart } from "@/lib/desk/types";
 
 export function HolidaysView({ onBack }: { onBack: () => void }) {
   const data = useDesk((s) => s.data);
   const user = useDesk((s) => s.user);
   const setAbsence = useDesk((s) => s.setAbsence);
-  const clearAbsence = useDesk((s) => s.clearAbsence);
+  const clearAbsenceDates = useDesk((s) => s.clearAbsenceDates);
   const openTask = useDesk((s) => s.openTask);
   const [cursor, setCursor] = useState(() => new Date());
   const [from, setFrom] = useState(todayISO());
   const [to, setTo] = useState(todayISO());
   const [pickingEnd, setPickingEnd] = useState(false);
   const [who, setWho] = useState(user?.id ?? "");
+  const [part, setPart] = useState<AbsencePart>("full");
   const days = useMemo(() => {
     const start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const grid = new Date(start);
@@ -58,15 +59,14 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   }
 
   function save(kind: AbsenceKind) {
-    const personId = kind === "holiday" ? user!.id : who || user!.id;
-    setAbsence(personId, from <= to ? from : to, from <= to ? to : from, kind);
+    setAbsence(who || user!.id, from <= to ? from : to, from <= to ? to : from, kind, part);
   }
 
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button type="button" className="btn btn-ghost h-9 min-h-9 w-fit px-3" onClick={onBack}>Back</button>
-        <p className="text-sm text-muted">Book your own holiday. Anyone on the team, or a manager, can mark someone sick.</p>
+        <p className="text-sm text-muted">A manager, or anyone on the team, can book a holiday or mark someone off sick.</p>
       </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
         <section className="card overflow-hidden">
@@ -102,7 +102,7 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
                       const person = data.users.find((entry) => entry.id === item.userId);
                       return (
                         <span key={item.id} className={cx("truncate text-[10px] font-semibold leading-tight", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")} title={person?.name}>
-                          {person?.name.split(" ")[0] ?? "Off"}
+                          {person?.name.split(" ")[0] ?? "Off"}{absencePart(item.part) === "morning" ? " am" : absencePart(item.part) === "afternoon" ? " pm" : ""}
                         </span>
                       );
                     })}
@@ -118,40 +118,61 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
             <h2 className="text-lg font-semibold text-navy">{span}</h2>
             <p className="text-sm text-muted">{pickingEnd ? "Click the last day." : "Click the first day, then the last day."}</p>
           </div>
-          <button type="button" className="btn btn-navy" onClick={() => save("holiday")}>Book my holiday</button>
+          <div className="grid grid-cols-3 gap-2">
+            {(["full", "morning", "afternoon"] as AbsencePart[]).map((choice) => (
+              <button key={choice} type="button" className={part === choice ? "btn btn-navy" : "btn btn-ghost"} onClick={() => setPart(choice)}>
+                {choice === "full" ? "Full day" : choice === "morning" ? "Morning" : "Afternoon"}
+              </button>
+            ))}
+          </div>
           <label className="grid gap-1">
-            <span className="label">Who is sick</span>
+            <span className="label">Who</span>
             <select className="input" value={who} onChange={(event) => setWho(event.target.value)}>
               {people.map((person) => (
                 <option key={person.id} value={person.id}>{person.id === user.id ? `${person.name} (you)` : person.name}</option>
               ))}
             </select>
           </label>
+          <button type="button" className="btn btn-navy" onClick={() => save("holiday")}>Book holiday</button>
           <button type="button" className="btn btn-ghost" onClick={() => save("sick")}>Mark sick</button>
           <div>
-            <h3 className="text-sm font-semibold text-navy">On {format(parseISODate(from), "EEE d MMM")}</h3>
-            {awayOn(from).length === 0 ? (
-              <p className="mt-2 text-sm text-muted">Nobody booked off.</p>
+            <h3 className="text-sm font-semibold text-navy">Your holidays</h3>
+            {bookedRanges((data.absences ?? []).filter((item) => item.userId === user.id)).filter((range) => range.to >= today).length === 0 ? (
+              <p className="mt-2 text-sm text-muted">Nothing booked.</p>
             ) : (
               <ul className="mt-2 grid gap-2">
-                {awayOn(from).map((item) => {
-                  const person = data.users.find((entry) => entry.id === item.userId);
-                  const canClear = user.role === "manager" || user.id === item.userId;
-                  return (
-                    <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2">
-                      <span>
-                        <span className="block font-medium text-navy">{person?.name ?? "Someone"}</span>
-                        <span className={cx("text-sm", item.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>{item.kind === "sick" ? "Sick" : "Holiday"}</span>
-                      </span>
-                      {canClear ? (
-                        <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => clearAbsence(item.userId, item.date)}>Remove</button>
-                      ) : null}
-                    </li>
-                  );
-                })}
+                {bookedRanges((data.absences ?? []).filter((item) => item.userId === user.id)).filter((range) => range.to >= today).map((range) => (
+                  <li key={`${range.kind}:${range.part}:${range.from}`} className="flex items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2">
+                    <span>
+                      <span className="block font-medium text-navy">{rangeLabel(range.from, range.to, range.part)}</span>
+                      <span className={cx("text-sm", range.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>{range.kind === "sick" ? "Sick" : "Holiday"}</span>
+                    </span>
+                    <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => clearAbsenceDates(user.id, range.dates)}>Delete</button>
+                  </li>
+                ))}
               </ul>
             )}
           </div>
+          {user.role === "manager" ? (
+            <div>
+              <h3 className="text-sm font-semibold text-navy">Team holidays</h3>
+              {data.users.filter((person) => person.id !== user.id).flatMap((person) => bookedRanges((data.absences ?? []).filter((item) => item.userId === person.id)).filter((range) => range.to >= today).map((range) => ({ person, range }))).length === 0 ? (
+                <p className="mt-2 text-sm text-muted">Nobody else is booked off.</p>
+              ) : (
+                <ul className="mt-2 grid gap-2">
+                  {data.users.filter((person) => person.id !== user.id).flatMap((person) => bookedRanges((data.absences ?? []).filter((item) => item.userId === person.id)).filter((range) => range.to >= today).map((range) => ({ person, range }))).map(({ person, range }) => (
+                    <li key={`${person.id}:${range.kind}:${range.part}:${range.from}`} className="flex items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2">
+                      <span>
+                        <span className="block font-medium text-navy">{person.name}</span>
+                        <span className={cx("text-sm", range.kind === "sick" ? "text-coral" : "text-[#9a6b00]")}>{rangeLabel(range.from, range.to, range.part)}</span>
+                      </span>
+                      <button type="button" className="btn btn-ghost h-9 min-h-9 px-3" onClick={() => clearAbsenceDates(person.id, range.dates)}>Delete</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
       <section className="grid gap-4">
