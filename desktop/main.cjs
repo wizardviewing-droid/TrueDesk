@@ -59,7 +59,7 @@ function createWindow() {
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
-    title: "True Desk",
+    title: `True Desk ${app.getVersion()}`,
     backgroundColor: "#01033a",
     autoHideMenuBar: true,
     show: true,
@@ -1160,7 +1160,7 @@ function exeVersion(file) {
     timer = setTimeout(() => {
       child.kill();
       finish("");
-    }, 2000);
+    }, 8000);
     let out = "";
     child.stdout.on("data", (chunk) => {
       out += chunk;
@@ -1260,36 +1260,18 @@ async function syncSharedApp() {
     const mine = app.getVersion();
     const unchanged = Boolean(shared && stamp && stamp.size === shared.stat.size && Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) <= 1);
     const sharedVersion = shared ? (unchanged && stamp.version ? stamp.version : await exeVersion(SHARED_EXE)) : "";
+    const localVersion = stamp?.version || "";
     if (!shared) {
-      if (!fs.existsSync(LOCAL_EXE) && fs.existsSync(running)) await fs.promises.copyFile(running, LOCAL_EXE);
-      const target = fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running;
-      void pinShortcut(target);
-      if (fs.existsSync(LOCAL_EXE) && !sameFile(running, LOCAL_EXE)) {
-        launchExe(LOCAL_EXE);
-        app.exit(0);
-        return true;
-      }
-      return false;
+      return adoptRunning(running, mine, localVersion);
     }
-    const older = sharedVersion && versionIsNewer(mine, sharedVersion);
-    const newer = sharedVersion && versionIsNewer(sharedVersion, mine);
-    const changed = !stamp || stamp.size !== shared.stat.size || Math.abs((stamp.mtimeMs || 0) - shared.stat.mtimeMs) > 1;
-    const runningStat = fs.existsSync(running) ? fs.statSync(running) : null;
-    const fileIsNewer = !runningStat || shared.stat.mtimeMs > runningStat.mtimeMs + 2000;
-    const take = !older && (newer || (changed && fileIsNewer));
-    if (!take) {
-      if (!fs.existsSync(LOCAL_EXE)) {
-        await installLocalCopy(SHARED_EXE, shared.stat, sharedVersion || mine);
-        void pinShortcut(LOCAL_EXE);
-        if (!sameFile(running, LOCAL_EXE)) {
-          launchExe(LOCAL_EXE);
-          app.exit(0);
-          return true;
-        }
-      }
-      void pinShortcut(fs.existsSync(LOCAL_EXE) ? LOCAL_EXE : running);
-      return false;
-    }
+    const sharedIsNewer = Boolean(sharedVersion && versionIsNewer(sharedVersion, mine));
+    const sharedIsOlder = Boolean(sharedVersion && versionIsNewer(mine, sharedVersion));
+    const changed = !unchanged;
+    // A replaced file on the Y drive updates this PC only when True Desk was opened
+    // from its own copy. Opening a downloaded exe must not be thrown back to an older one.
+    const replacedWhileLocal = !sharedVersion && changed && sameFile(running, LOCAL_EXE);
+    const takeShared = !sharedIsOlder && (sharedIsNewer || replacedWhileLocal);
+    if (!takeShared) return adoptRunning(running, mine, localVersion);
     if (sameFile(running, LOCAL_EXE)) {
       const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
       await fs.promises.copyFile(SHARED_EXE, next);
@@ -1310,6 +1292,32 @@ async function syncSharedApp() {
   } catch {
     return false;
   }
+}
+
+function adoptRunning(running, mine, localVersion) {
+  const localExists = fs.existsSync(LOCAL_EXE);
+  const localOlder = localExists && localVersion && versionIsNewer(mine, localVersion);
+  const localNewer = localExists && localVersion && versionIsNewer(localVersion, mine);
+  if (!localExists || localOlder) {
+    if (fs.existsSync(running) && !sameFile(running, LOCAL_EXE)) {
+      const stat = fs.statSync(running);
+      fs.mkdirSync(LOCAL_DIR, { recursive: true });
+      fs.copyFileSync(running, LOCAL_EXE);
+      writeStamp(stat, mine);
+      void pinShortcut(LOCAL_EXE);
+      launchExe(LOCAL_EXE);
+      app.exit(0);
+      return true;
+    }
+  }
+  if (localNewer && localExists && !sameFile(running, LOCAL_EXE)) {
+    void pinShortcut(LOCAL_EXE);
+    launchExe(LOCAL_EXE);
+    app.exit(0);
+    return true;
+  }
+  void pinShortcut(localExists ? LOCAL_EXE : running);
+  return false;
 }
 
 app.whenReady().then(async () => {

@@ -40,12 +40,12 @@ jobs:
       - name: Zip the app
         shell: pwsh
         run: |
-          Compress-Archive -Force -Path desktop/release/TrueDesk.exe -DestinationPath desktop/release/TrueDesk-1.0.70.zip
+          Compress-Archive -Force -Path desktop/release/TrueDesk.exe -DestinationPath desktop/release/TrueDesk-1.0.71.zip
       - name: Keep a copy of the zip
         uses: actions/upload-artifact@v4
         with:
-          name: TrueDesk-1.0.70-zip
-          path: desktop/release/TrueDesk-1.0.70.zip
+          name: TrueDesk-1.0.71-zip
+          path: desktop/release/TrueDesk-1.0.71.zip
           if-no-files-found: error
       - name: Publish the download
         shell: bash
@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag=v1.0.70
+          tag=v1.0.71
           notes="Windows app for the accounts desk. Unzip into Y:\\accounts\\Tools\\Task application and replace TrueDesk.exe. No version.txt is needed."
           for i in 1 2 3 4 5 6; do
             if gh release view "$tag" >/dev/null 2>&1; then
@@ -67,7 +67,7 @@ jobs:
           done
           gh release view "$tag" >/dev/null
           for i in 1 2 3 4 5 6; do
-            if gh release upload "$tag" desktop/release/TrueDesk-1.0.70.zip --clobber; then
+            if gh release upload "$tag" desktop/release/TrueDesk-1.0.71.zip --clobber; then
               gh release view "$tag" --json assets --jq '.assets[].name'
               exit 0
             fi
