@@ -1197,7 +1197,7 @@ async function sharedPackage() {
   try {
     stat = await Promise.race([
       fs.promises.stat(SHARED_EXE),
-      new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+      new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
     ]);
   } catch {
     stat = null;
