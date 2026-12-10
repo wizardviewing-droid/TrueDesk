@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { addDays, occursOn, parseISODate } from "@/lib/desk/dates";
+import { addDays, occursOn, parseISODate, todayISO } from "@/lib/desk/dates";
 import { onMyDesk, taskRepeat, taskWeekday, type Absence, type AbsenceKind, type AbsencePart, type Task } from "@/lib/desk/types";
 
 export function datesBetween(from: string, to: string): string[] | null {
@@ -27,10 +27,26 @@ export function coverTasks(tasks: Task[], personId: string, iso: string): Task[]
     .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.title.localeCompare(b.title));
 }
 
-export function absenceMessage(name: string, kind: AbsenceKind, count: number, part: AbsencePart = "full"): string {
+export function absenceWhen(date: string, part: AbsencePart = "full", today = todayISO()): string {
+  if (date === today) {
+    if (part === "morning") return "this morning";
+    if (part === "afternoon") return "this afternoon";
+    return "today";
+  }
+  if (date === addDays(today, 1)) {
+    if (part === "morning") return "tomorrow morning";
+    if (part === "afternoon") return "tomorrow afternoon";
+    return "tomorrow";
+  }
+  const label = format(parseISODate(date), "EEEE d MMMM");
+  if (part === "morning") return `on the morning of ${label}`;
+  if (part === "afternoon") return `on the afternoon of ${label}`;
+  return `on ${label}`;
+}
+
+export function absenceMessage(name: string, kind: AbsenceKind, count: number, part: AbsencePart = "full", date = todayISO()): string {
   const why = kind === "sick" ? "off sick" : "on holiday";
-  const when = part === "morning" ? "this morning" : part === "afternoon" ? "this afternoon" : "today";
-  const lead = `${name} is ${why} ${when}.`;
+  const lead = `${name} is ${why} ${absenceWhen(date, part)}.`;
   if (count === 0) return lead;
   if (count === 1) return `${lead} 1 task needs dealing with.`;
   return `${lead} ${count} tasks need dealing with.`;

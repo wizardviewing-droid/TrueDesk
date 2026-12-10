@@ -17,7 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { TrueMark } from "@/components/logo";
 import { cx } from "@/lib/cx";
-import { todayISO } from "@/lib/desk/dates";
+import { todayISO, addDays, parseISODate } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
 import { APP_VERSION } from "@/lib/desk/version";
 import { type View } from "@/lib/desk/types";
@@ -39,6 +39,18 @@ const NAV: { id: View; label: string; icon: typeof LayoutGrid }[] = [
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "people", label: "Team", icon: Users },
 ];
+
+function shownNotice(id: string, message: string, kind?: string): string {
+  if (kind !== "absence") return message;
+  const date = id.match(/(\d{4}-\d{2}-\d{2})$/)?.[1];
+  const today = todayISO();
+  if (!date || date === today) return message;
+  const label = date === addDays(today, 1) ? "tomorrow" : `on ${format(parseISODate(date), "EEEE d MMMM")}`;
+  return message
+    .replace("this morning", label === "tomorrow" ? "tomorrow morning" : `the morning of ${format(parseISODate(date), "EEEE d MMMM")}`)
+    .replace("this afternoon", label === "tomorrow" ? "tomorrow afternoon" : `the afternoon of ${format(parseISODate(date), "EEEE d MMMM")}`)
+    .replace("today", label);
+}
 
 function saveLabel(phase: SavePhase, savedAt: string | null): string {
   if (phase === "saving") return "Saving both copies…";
@@ -267,7 +279,7 @@ export function Shell() {
         ) : null}
         {unread.map((notice) => (
           <div key={notice.id} className={cx("flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-navy", notice.kind === "rejected" ? "bg-coral-soft" : "bg-gold")}>
-            <p className="font-semibold">{notice.message}</p>
+            <p className="font-semibold">{shownNotice(notice.id, notice.message, notice.kind)}</p>
             <span className="flex gap-2">
               {notice.kind === "absence" ? (
                 <button type="button" className="btn btn-navy" onClick={() => { setView("today"); window.dispatchEvent(new Event("truedesk-cover")); }}>See the tasks</button>

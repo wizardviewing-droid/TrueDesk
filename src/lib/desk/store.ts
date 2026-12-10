@@ -206,7 +206,7 @@ function enqueue(reason: "auto" | "manual" | "checkpoint" | "close"): Promise<vo
 function stampAbsenceNotices(data: DeskData, person: User, kind: AbsenceKind, date: string, part: "full" | "morning" | "afternoon" = "full") {
   if (!data.notices) data.notices = [];
   const count = coverTasks(data.tasks, person.id, date).length;
-  const message = absenceMessage(person.name, kind, count, part);
+  const message = absenceMessage(person.name, kind, count, part, date);
   for (const viewer of data.users) {
     if (viewer.id === person.id || !seesColleague(viewer, person)) continue;
     const id = `off:${viewer.id}:${person.id}:${date}`;
@@ -235,7 +235,7 @@ function ensureAbsenceNotices(data: DeskData, user: User): boolean {
     data.notices.unshift({
       id,
       userId: user.id,
-      message: absenceMessage(person.name, absence.kind, coverTasks(data.tasks, person.id, today).length, absencePart(absence.part)),
+      message: absenceMessage(person.name, absence.kind, coverTasks(data.tasks, person.id, today).length, absencePart(absence.part), absence.date),
       at: new Date().toISOString(),
       read: false,
       kind: "absence",

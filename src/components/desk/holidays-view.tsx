@@ -3,10 +3,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
-import { coverTasks, absencePart, bookedRanges, rangeLabel } from "@/lib/desk/absence";
-import { parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
+import { coverTasks, absencePart, absenceWhen, bookedRanges, rangeLabel } from "@/lib/desk/absence";
+import { addDays, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { useDesk } from "@/lib/desk/store";
-import { assigneeLabel, canMarkSick, seesColleague, type AbsenceKind, type AbsencePart } from "@/lib/desk/types";
+import { assigneeLabel, canMarkSick, seesColleague, type Absence, type AbsenceKind, type AbsencePart } from "@/lib/desk/types";
 
 function DeleteHoliday({ open, onAsk, onCancel, onDelete }: { open: boolean; onAsk: () => void; onCancel: () => void; onDelete: () => void }) {
   if (!open) {
@@ -25,10 +25,9 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   const user = useDesk((s) => s.user);
   const setAbsence = useDesk((s) => s.setAbsence);
   const clearAbsenceDates = useDesk((s) => s.clearAbsenceDates);
-  const openTask = useDesk((s) => s.openTask);
   const [cursor, setCursor] = useState(() => new Date());
-  const [from, setFrom] = useState(todayISO());
-  const [to, setTo] = useState(todayISO());
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [pickingEnd, setPickingEnd] = useState(false);
   const [who, setWho] = useState(user?.id ?? "");
   const [part, setPart] = useState<AbsencePart>("full");
@@ -53,12 +52,20 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   };
   const awayOn = (iso: string) => (data.absences ?? []).filter((item) => item.date === iso && visible(item.userId));
   const inRange = (iso: string) => {
-    const start = from <= to ? from : to;
-    const end = from <= to ? to : from;
-    return iso >= start && iso <= end;
+    if (!from) return false;
+    const end = to || from;
+    const start = from <= end ? from : end;
+    const last = from <= end ? end : from;
+    return iso >= start && iso <= last;
   };
   const offToday = awayOn(today);
-  const span = from === to ? format(parseISODate(from), "EEE d MMM") : `${format(parseISODate(from <= to ? from : to), "d MMM")} – ${format(parseISODate(from <= to ? to : from), "d MMM")}`;
+  const tomorrow = addDays(today, 1);
+  const offTomorrow = awayOn(tomorrow);
+  const span = !from
+    ? "Choose a day"
+    : from === (to || from)
+      ? format(parseISODate(from), "EEE d MMM")
+      : `${format(parseISODate(from <= to ? from : to), "d MMM")} – ${format(parseISODate(from <= to ? to : from), "d MMM")}`;
 
   function pick(iso: string) {
     if (!pickingEnd) {
@@ -72,7 +79,9 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   }
 
   function save(kind: AbsenceKind) {
-    setAbsence(who || user!.id, from <= to ? from : to, from <= to ? to : from, kind, part);
+    if (!from) return;
+    const end = to || from;
+    setAbsence(who || user!.id, from <= end ? from : end, from <= end ? end : from, kind, part);
   }
 
   return (
@@ -129,7 +138,7 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
         <section className="card grid h-fit gap-4 p-4">
           <div>
             <h2 className="text-lg font-semibold text-navy">{span}</h2>
-            <p className="text-sm text-muted">{pickingEnd ? "Click the last day." : "Click the first day, then the last day."}</p>
+            <p className="text-sm text-muted">{!from ? "Click the day. For more than one day, click the first day, then the last." : pickingEnd ? "Click the last day, or book this day." : "Click another day to change the end."}</p>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {(["full", "morning", "afternoon"] as AbsencePart[]).map((choice) => (
@@ -146,8 +155,8 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
               ))}
             </select>
           </label>
-          <button type="button" className="btn btn-navy" onClick={() => save("holiday")}>Book holiday</button>
-          <button type="button" className="btn btn-ghost" onClick={() => save("sick")}>Mark sick</button>
+          <button type="button" className="btn btn-navy" disabled={!from} onClick={() => save("holiday")}>Book holiday · {span}</button>
+          <button type="button" className="btn btn-ghost" disabled={!from} onClick={() => save("sick")}>Mark sick · {span}</button>
           <div>
             <h3 className="text-sm font-semibold text-navy">Your holidays</h3>
             {bookedRanges((data.absences ?? []).filter((item) => item.userId === user.id)).filter((range) => range.to >= today).length === 0 ? (
@@ -205,39 +214,51 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
         </section>
       </div>
       <section className="grid gap-4">
-        <h2 className="px-1 text-2xl font-semibold text-navy">To deal with today</h2>
-        {offToday.length === 0 ? (
-          <p className="card px-5 py-8 text-muted">Nobody on the team is off today.</p>
-        ) : (
-          offToday.map((item) => {
-            const person = data.users.find((entry) => entry.id === item.userId);
-            const tasks = coverTasks(data.tasks, item.userId, today);
-            return (
-              <div key={item.id}>
-                <h3 className="mb-2 px-1 font-semibold text-navy">
-                  {person?.name ?? "Someone"} is {item.kind === "sick" ? "off sick" : "on holiday"}
-                  {tasks.length ? ` · ${tasks.length} task${tasks.length === 1 ? "" : "s"}` : " · nothing due"}
-                </h3>
-                {tasks.length === 0 ? (
-                  <p className="card px-5 py-6 text-sm text-muted">No tasks on their desk for today.</p>
-                ) : (
-                  <ul className="grid gap-2">
-                    {tasks.map((task) => (
-                      <li key={task.id} className="card flex flex-wrap items-center gap-3 px-3 py-2">
-                        <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task.id)}>
-                          <span className="block truncate font-semibold text-navy">{task.title}</span>
-                          <span className="text-sm text-muted">{task.time || "Any time"} · {assigneeLabel(task.assigneeId, data.users)}</span>
-                        </button>
-                        <TaskActions taskId={task.id} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })
-        )}
+        <DayOff title={`To deal with today · ${format(parseISODate(today), "EEEE d MMMM")}`} people={offToday} empty="Nobody on the team is off today." when={today} />
+        <DayOff title={`Tomorrow · ${format(parseISODate(tomorrow), "EEEE d MMMM")}`} people={offTomorrow} empty="Nobody on the team is off tomorrow." when={tomorrow} />
       </section>
+    </div>
+  );
+}
+
+function DayOff({ title, people, empty, when }: { title: string; people: Absence[]; empty: string; when: string }) {
+  const data = useDesk((s) => s.data);
+  const openTask = useDesk((s) => s.openTask);
+  if (!data) return null;
+  return (
+    <div className="grid gap-3">
+      <h2 className="px-1 text-2xl font-semibold text-navy">{title}</h2>
+      {people.length === 0 ? (
+        <p className="card px-5 py-8 text-muted">{empty}</p>
+      ) : (
+        people.map((item) => {
+          const person = data.users.find((entry) => entry.id === item.userId);
+          const tasks = coverTasks(data.tasks, item.userId, when);
+          return (
+            <div key={item.id}>
+              <h3 className="mb-2 px-1 font-semibold text-navy">
+                {person?.name ?? "Someone"} is {item.kind === "sick" ? "off sick" : "on holiday"} {absenceWhen(when, absencePart(item.part))}
+                {tasks.length ? ` · ${tasks.length} task${tasks.length === 1 ? "" : "s"}` : " · nothing due"}
+              </h3>
+              {tasks.length === 0 ? (
+                <p className="card px-5 py-6 text-sm text-muted">No tasks on their desk for that day.</p>
+              ) : (
+                <ul className="grid gap-2">
+                  {tasks.map((task) => (
+                    <li key={task.id} className="card flex flex-wrap items-center gap-3 px-3 py-2">
+                      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openTask(task.id)}>
+                        <span className="block truncate font-semibold text-navy">{task.title}</span>
+                        <span className="text-sm text-muted">{task.time || "Any time"} · {assigneeLabel(task.assigneeId, data.users)}</span>
+                      </button>
+                      <TaskActions taskId={task.id} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })
+      )}
     </div>
   );
 }

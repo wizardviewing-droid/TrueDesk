@@ -1,7 +1,9 @@
+import { format } from "date-fns";
 import { FolderOpen, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
+import { cx } from "@/lib/cx";
 import { completionsFolder, packDate, type CompletionPack } from "@/lib/desk/completions";
-import { addDays, todayISO } from "@/lib/desk/dates";
+import { parseISODate, todayISO } from "@/lib/desk/dates";
 import { listPackFolders, openFolder, pickFolderPath } from "@/lib/desk/desktop";
 import { useDesk } from "@/lib/desk/store";
 
@@ -57,10 +59,26 @@ export function CompletionsView({ onBack }: { onBack: () => void }) {
   const folder = completionsFolder(data?.completionsPath);
   const { packs, error } = useCompletionPacks(folder);
   const [settings, setSettings] = useState(false);
+  const [picked, setPicked] = useState("");
   const todayIso = todayISO();
-  const tomorrowIso = addDays(todayIso, 1);
-  const todays = packs.filter((pack) => pack.date === todayIso);
-  const tomorrows = packs.filter((pack) => pack.date === tomorrowIso);
+  const upcoming = new Map<string, CompletionPack[]>();
+  for (const pack of packs) {
+    if (pack.date < todayIso) continue;
+    const list = upcoming.get(pack.date) ?? [];
+    list.push(pack);
+    upcoming.set(pack.date, list);
+  }
+  const days = [...upcoming.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const selected = days.some(([date]) => date === picked) ? picked : (days[0]?.[0] ?? "");
+  const selectedPacks = upcoming.get(selected) ?? [];
+  const futureCount = days.reduce((sum, [, list]) => sum + list.length, 0);
+  const months = new Map<string, [string, CompletionPack[]][]>();
+  for (const entry of days) {
+    const key = format(parseISODate(entry[0]), "MMMM yyyy");
+    const list = months.get(key) ?? [];
+    list.push(entry);
+    months.set(key, list);
+  }
 
   async function open(target: string) {
     try {
@@ -86,8 +104,39 @@ export function CompletionsView({ onBack }: { onBack: () => void }) {
         </button>
       </div>
       {error ? <p className="card px-5 py-4 text-sm font-semibold text-coral">{error}</p> : null}
-      <PackList title={`Today · ${todays.length}`} packs={todays} empty={error ? "" : "No completion packs for today."} onOpen={(path) => void open(path)} />
-      <PackList title={`Tomorrow · ${tomorrows.length}`} packs={tomorrows} empty={error ? "" : "No completion packs for tomorrow."} onOpen={(path) => void open(path)} />
+      <section className="card p-5">
+        <h2 className="text-2xl font-semibold text-navy">
+          {futureCount} upcoming {futureCount === 1 ? "completion" : "completions"}
+        </h2>
+        <p className="mt-1 text-sm text-muted">Only dates with a pack are shown.</p>
+        {days.length === 0 ? (
+          error ? null : <p className="mt-3 text-sm text-muted">No completion packs from today onwards.</p>
+        ) : (
+          <div className="mt-4 grid gap-4">
+            {[...months.entries()].map(([month, entries]) => (
+              <div key={month}>
+                <h3 className="text-sm font-semibold text-navy">{month}</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {entries.map(([date, list]) => (
+                    <button
+                      key={date}
+                      type="button"
+                      className={cx("flex min-w-24 flex-col rounded-2xl px-3 py-3 text-left shadow-sm", selected === date ? "bg-navy text-paper" : "bg-linear-to-br from-[#f3f8ff] to-[#d9ebff] text-navy")}
+                      aria-pressed={selected === date}
+                      onClick={() => setPicked(date)}
+                    >
+                      <span className={cx("text-xs font-semibold uppercase", selected === date ? "text-paper/70" : "text-muted")}>{format(parseISODate(date), "EEE")}</span>
+                      <span className="text-lg font-semibold">{format(parseISODate(date), "d MMM")}</span>
+                      <span className="text-sm font-semibold tabular-nums">{list.length}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      {selected ? <PackList title={format(parseISODate(selected), "EEEE d MMMM")} packs={selectedPacks} empty="" onOpen={(path) => void open(path)} /> : null}
       {settings ? <CompletionsSettings folder={folder} onClose={() => setSettings(false)} /> : null}
     </div>
   );
