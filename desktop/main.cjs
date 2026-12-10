@@ -88,9 +88,9 @@ function waitForDesk() {
   });
 }
 
-function openingFile() {
+function openingFile(title, message) {
   const file = path.join(app.getPath("temp"), "truedesk-opening.html");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>True Desk ${app.getVersion()}</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0}</style></head><body><p>Opening True Desk ${app.getVersion()}…</p></body></html>`;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>html,body{margin:0;height:100%;background:#01033a;color:#f6f1e7;font:600 22px "Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}p{margin:0;max-width:28rem;text-align:center;line-height:1.4}</style></head><body><p>${message}</p></body></html>`;
   fs.writeFileSync(file, html);
   return file;
 }
@@ -123,7 +123,7 @@ function createWindow() {
     event.preventDefault();
     void openMailto(url);
   });
-  const splash = window.loadFile(openingFile()).catch(() => {});
+  const splash = window.loadFile(openingFile("True Desk", `Opening True Desk ${app.getVersion()}…`)).catch(() => {});
   return { window, splash };
 }
 
@@ -1349,54 +1349,81 @@ async function readSidecarVersion() {
   }
 }
 
-async function syncSharedApp() {
+async function statQuick(file, ms) {
+  try {
+    const stat = await Promise.race([
+      fs.promises.stat(file),
+      new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+    ]);
+    if (!stat || !stat.isFile() || stat.size < 1_000_000) return null;
+    return stat;
+  } catch {
+    return null;
+  }
+}
+
+async function showStatus(window, title, message) {
+  if (!window || window.isDestroyed()) return;
+  window.setTitle(title);
+  await window.loadFile(openingFile(title, message)).catch(() => {});
+}
+
+async function takeShared(window, stat, version) {
+  await showStatus(window, `Updating True Desk to ${version}`, `Updating True Desk to ${version}. Copying it now. This can take a minute.`);
+  fs.mkdirSync(LOCAL_DIR, { recursive: true });
+  const running = runningExe();
+  if (sameFile(running, LOCAL_EXE)) {
+    const next = path.join(LOCAL_DIR, "TrueDesk.next.exe");
+    await fs.promises.copyFile(SHARED_EXE, next);
+    writeStamp(stat, version);
+    void pinShortcut(LOCAL_EXE);
+    swapAndLaunch(next, LOCAL_EXE);
+    app.exit(0);
+    return true;
+  }
+  await fs.promises.copyFile(SHARED_EXE, LOCAL_EXE);
+  writeStamp(stat, version);
+  void pinShortcut(LOCAL_EXE);
+  launchExe(LOCAL_EXE);
+  app.exit(0);
+  return true;
+}
+
+async function syncSharedApp(window) {
   if (process.platform !== "win32" || !packagedApp()) return false;
   const running = runningExe();
   const mine = app.getVersion();
   try {
-    const shared = await sharedPackage();
+    if (sameFile(running, SHARED_EXE)) {
+      void pinShortcut(running);
+      return false;
+    }
+    const sidecar = await readSidecarVersion();
+    const listedNewer = Boolean(sidecar && versionIsNewer(sidecar, mine));
+    const shared = await statQuick(SHARED_EXE, listedNewer ? 8000 : 4000);
     if (!shared) {
       void pinShortcut(running);
       return false;
     }
-    if (sameFile(running, SHARED_EXE)) {
-      void pinShortcut(SHARED_EXE);
-      return false;
-    }
-    const sidecar = await readSidecarVersion();
-    let sharedVer = sidecar && versionIsNewer(sidecar, mine) ? sidecar : "";
-    if (!sharedVer) {
-      sharedVer = String((await exeVersion(SHARED_EXE)) || "");
-      if (!sharedVer) sharedVer = sidecar;
-    }
-    if (sharedVer && versionIsNewer(mine, sharedVer)) {
+    if (listedNewer) return await takeShared(window, shared, sidecar);
+    const stamp = readStamp();
+    const sameAsLast = Boolean(stamp && stamp.size === shared.size && Math.abs((stamp.mtimeMs || 0) - shared.mtimeMs) <= 1500);
+    if (sameAsLast) {
       void pinShortcut(running);
       return false;
     }
-    let newer = Boolean(sharedVer && versionIsNewer(sharedVer, mine));
-    if (!newer && !sharedVer) {
-      let runningStat = null;
-      try {
-        runningStat = fs.statSync(running);
-      } catch {
-        runningStat = null;
-      }
-      newer = Boolean(runningStat && shared.stat.mtimeMs > runningStat.mtimeMs + 2000 && shared.stat.size !== runningStat.size);
+    let runningStat = null;
+    try {
+      runningStat = fs.statSync(running);
+    } catch {
+      runningStat = null;
     }
-    if (!newer) {
-      void pinShortcut(SHARED_EXE);
+    const fileIsNewer = Boolean(runningStat && shared.mtimeMs > runningStat.mtimeMs + 2000);
+    if (!fileIsNewer) {
+      void pinShortcut(running);
       return false;
     }
-    try {
-      fs.mkdirSync(LOCAL_DIR, { recursive: true });
-      writeStamp(shared.stat, sharedVer || mine);
-    } catch {
-      // The shared file can still be opened if the private note cannot be saved.
-    }
-    void pinShortcut(SHARED_EXE);
-    launchExe(SHARED_EXE);
-    app.exit(0);
-    return true;
+    return await takeShared(window, shared, "the new copy");
   } catch {
     return false;
   }
@@ -1462,8 +1489,9 @@ async function showDesk(window) {
 
 app.whenReady().then(async () => {
   forgetSavedScreen();
+  const { window, splash } = createWindow();
   try {
-    const updating = await syncSharedApp();
+    const updating = await syncSharedApp(window);
     if (updating) return;
     PORT = await claimDeskPort();
   } catch (error) {
@@ -1471,7 +1499,6 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
-  const { window, splash } = createWindow();
   const ready = (async () => {
     await startServer();
     await waitForDesk();
