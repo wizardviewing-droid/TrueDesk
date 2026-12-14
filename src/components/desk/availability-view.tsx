@@ -5,6 +5,7 @@ import { parseISODate, todayISO, toISODate, ukDate, ukSpan } from "@/lib/desk/da
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { addDaysIso, dayAbsences, durationLabel, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
+import { isAndrewMilnes, isMyTeamUser } from "@/lib/desk/types";
 
 type Tab = "mine" | "team" | "company";
 
@@ -28,7 +29,7 @@ export function AvailabilityView() {
   if (!user || !data) return null;
   const myTeamIds = new Set(
     data.users
-      .filter((person) => person.role === "client" || person.role === "office" || person.role === "manager" || isAndrewMilnes(person.name, person.username))
+      .filter((person) => isMyTeamUser(person))
       .map((person) => person.id),
   );
   const teamSage = new Set((pack?.mappings ?? []).filter((item) => myTeamIds.has(item.userId)).map((item) => item.sageEmployeeId));
@@ -96,11 +97,6 @@ export function AvailabilityView() {
       ) : null}
     </div>
   );
-}
-
-function isAndrewMilnes(name: string, email = ""): boolean {
-  const compact = name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  return compact === "andrew milnes" || email.toLowerCase().includes("andrew.milnes");
 }
 
 function OffList({ title, people, iso, onPick }: { title: string; people: SageEmployee[]; iso: string; onPick: (item: SageAbsence) => void }) {

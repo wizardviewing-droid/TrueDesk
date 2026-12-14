@@ -192,6 +192,16 @@ export function roleLabel(role: Role): string {
   return "Not set";
 }
 
+export function isAndrewMilnes(name: string, email = ""): boolean {
+  const compact = name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  return compact === "andrew milnes" || email.toLowerCase().includes("andrew.milnes");
+}
+
+/** Availability and the calendar treat client, office, managers and Andrew Milnes as one team. */
+export function isMyTeamUser(person: { role: Role; name: string; username: string }): boolean {
+  return person.role === "client" || person.role === "office" || person.role === "manager" || isAndrewMilnes(person.name, person.username);
+}
+
 export const ASSIGN_GROUPS = [
   { id: "group:all", label: "All users" },
   { id: "group:client", label: "Client team" },
