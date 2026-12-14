@@ -1,0 +1,678 @@
+const { spawn } = require("child_process");
+const fs = require("fs");
+const https = require("https");
+const path = require("path");
+
+const APPLICATION = "Y:\\accounts\\Tools\\Task application";
+const BACKUP = "Y:\\accounts\\Task app backup";
+
+function folder(root) {
+  return path.join(root, "sage-hr");
+}
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeAtomic(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+function writeShared(name, value) {
+  let wrote = false;
+  for (const root of [APPLICATION, BACKUP]) {
+    try {
+      writeAtomic(path.join(folder(root), name), value);
+      wrote = true;
+    } catch {
+      // The backup copy can fail without dropping the application copy.
+    }
+  }
+  if (!wrote) throw new Error("Sage HR could not be saved on the shared drive.");
+}
+
+function readShared(name, fallback) {
+  return readJson(path.join(folder(APPLICATION), name), readJson(path.join(folder(BACKUP), name), fallback));
+}
+
+function emptyConfig() {
+  return {
+    enabled: false,
+    site: "",
+    keyProtected: "",
+    times: ["08:00", "10:00", "13:30"],
+    savedAt: "",
+  };
+}
+
+function emptyStatus() {
+  return {
+    lastSuccess: "",
+    lastAttempt: "",
+    lastError: "",
+    nextDue: "",
+    overdue: false,
+    employeeCount: 0,
+    absenceCount: 0,
+    stale: false,
+    sample: false,
+  };
+}
+
+function publicConfig() {
+  const config = { ...emptyConfig(), ...readShared("config.json", {}) };
+  const status = { ...emptyStatus(), ...readShared("sync-status.json", {}) };
+  const employees = readShared("employees.json", { employees: [] }).employees || [];
+  const mappings = readShared("mappings.json", { mappings: [] }).mappings || [];
+  const availability = readShared("availability.json", null);
+  return {
+    enabled: Boolean(config.enabled),
+    site: String(config.site || ""),
+    keySaved: Boolean(config.keyProtected),
+    times: Array.isArray(config.times) && config.times.length ? config.times : ["08:00", "10:00", "13:30"],
+    lastSuccess: status.lastSuccess || "",
+    lastAttempt: status.lastAttempt || "",
+    lastError: status.lastError || "",
+    nextDue: status.nextDue || "",
+    overdue: Boolean(status.overdue),
+    employeeCount: Number(status.employeeCount) || employees.length || 0,
+    absenceCount: Number(status.absenceCount) || 0,
+    stale: Boolean(status.stale),
+    sample: Boolean(status.sample),
+    employees: employees.map(publicEmployee),
+    mappings: mappings.map((item) => ({
+      userId: String(item.userId || ""),
+      sageEmployeeId: String(item.sageEmployeeId || ""),
+      duplicateOk: Boolean(item.duplicateOk),
+    })),
+    availability: publicAvailability(availability),
+  };
+}
+
+function publicEmployee(person) {
+  return {
+    id: String(person.id || ""),
+    firstName: String(person.firstName || ""),
+    lastName: String(person.lastName || ""),
+    email: String(person.email || ""),
+    team: String(person.team || ""),
+    department: String(person.department || ""),
+  };
+}
+
+function publicAvailability(file) {
+  if (!file || !Array.isArray(file.employees)) return null;
+  return {
+    schema: "truedesk.availability.v1",
+    source: "sage-hr",
+    updatedAt: String(file.updatedAt || ""),
+    stale: Boolean(file.stale),
+    warning: String(file.warning || ""),
+    sample: Boolean(file.sample),
+    employees: file.employees.map((person) => ({
+      ...publicEmployee(person),
+      absences: (Array.isArray(person.absences) ? person.absences : []).map((item) => {
+        const part = item.part === "morning" || item.part === "afternoon" || item.part === "part" ? item.part : "full";
+        const absence = {
+          id: String(item.id || ""),
+          employeeId: String(item.employeeId || person.id || ""),
+          kind: item.kind === "holiday" ? "holiday" : "unavailable",
+          start: String(item.start || ""),
+          end: String(item.end || item.start || ""),
+          part,
+        };
+        const hours = Number(item.hours);
+        if (part !== "full" && Number.isFinite(hours) && hours > 0) absence.hours = hours;
+        return absence;
+      }),
+    })),
+  };
+}
+
+function safeUser(value) {
+  const name = String(value || "").trim();
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(name)) throw new Error("That user is not valid.");
+  return name;
+}
+
+function isManager(username) {
+  const name = safeUser(username);
+  const file = path.join(APPLICATION, name, "profile.json");
+  const profile = readJson(file, null);
+  if (!profile || profile.role !== "manager" || profile.username !== name) {
+    throw new Error("Only a manager can change Sage HR.");
+  }
+}
+
+function sageBase(site) {
+  const trimmed = String(site || "").trim();
+  if (!trimmed) throw new Error("Enter the company Sage HR address.");
+  let url;
+  try {
+    url = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+  } catch {
+    throw new Error("That Sage HR address is not valid.");
+  }
+  if (url.protocol !== "https:") throw new Error("Sage HR must use HTTPS.");
+  if (!/^[a-z0-9-]+\.sage\.hr$/i.test(url.hostname)) {
+    throw new Error("Use the company address, for example https://yourcompany.sage.hr.");
+  }
+  if (url.username || url.password || (url.pathname && url.pathname !== "/") || url.search || url.hash) {
+    throw new Error("That Sage HR address is not valid.");
+  }
+  return `https://${url.hostname.toLowerCase()}/api`;
+}
+
+function powershell(script, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, ...env },
+      windowsHide: true,
+    });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("Windows could not protect the API key."));
+    }, 20000);
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      err += chunk;
+    });
+    child.on("error", () => {
+      clearTimeout(timer);
+      reject(new Error("Windows could not protect the API key."));
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || !String(out).trim()) reject(new Error(err.trim() ? "Windows could not protect the API key." : "Windows could not protect the API key."));
+      else resolve(String(out).trim());
+    });
+  });
+}
+
+async function protectKey(plain) {
+  if (process.platform !== "win32") throw new Error("The API key can only be saved on the office remote desktop.");
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Security",
+    "$bytes = [Text.Encoding]::UTF8.GetBytes($env:TD_SAGE_KEY)",
+    "$blob = [Security.Cryptography.ProtectedData]::Protect($bytes, $null, 'LocalMachine')",
+    "[Console]::Out.Write([Convert]::ToBase64String($blob))",
+  ].join("; ");
+  return powershell(script, { TD_SAGE_KEY: plain });
+}
+
+async function unprotectKey(blob) {
+  if (process.platform !== "win32") throw new Error("The API key can only be read on the office remote desktop.");
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -AssemblyName System.Security",
+    "$blob = [Convert]::FromBase64String($env:TD_SAGE_BLOB)",
+    "$bytes = [Security.Cryptography.ProtectedData]::Unprotect($blob, $null, 'LocalMachine')",
+    "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($bytes))",
+  ].join("; ");
+  return powershell(script, { TD_SAGE_BLOB: blob });
+}
+
+function getJson(url, token) {
+  return new Promise((resolve, reject) => {
+    const request = https.request(url, { method: "GET", timeout: 20000, headers: { "X-Auth-Token": token, Accept: "application/json" } }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        if ((response.statusCode || 500) === 401 || (response.statusCode || 500) === 403) {
+          reject(new Error("Sage HR refused the API key."));
+          return;
+        }
+        if ((response.statusCode || 500) < 200 || (response.statusCode || 500) >= 300) {
+          reject(new Error(`Sage HR replied ${response.statusCode}.`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(text));
+        } catch {
+          reject(new Error("Sage HR did not return the expected information."));
+        }
+      });
+    });
+    request.on("timeout", () => {
+      request.destroy();
+      reject(new Error("Sage HR did not reply."));
+    });
+    request.on("error", () => reject(new Error("Sage HR could not be reached.")));
+    request.end();
+  });
+}
+
+async function getPages(base, pathname, token, query) {
+  const rows = [];
+  let page = 1;
+  for (let guard = 0; guard < 40; guard += 1) {
+    const url = new URL(base + pathname);
+    for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, String(value));
+    url.searchParams.set("page", String(page));
+    const body = await getJson(url, token);
+    const data = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : [];
+    rows.push(...data);
+    const next = body?.meta?.next_page;
+    if (!next || !data.length) break;
+    const nextPage = Number(next);
+    page = Number.isFinite(nextPage) && nextPage > page ? nextPage : page + 1;
+  }
+  return rows;
+}
+
+function text(value) {
+  if (typeof value === "string") return value.trim();
+  if (value && typeof value === "object") {
+    if (typeof value.title === "string") return value.title.trim();
+    if (typeof value.name === "string") return value.name.trim();
+  }
+  return "";
+}
+
+function keepEmployee(row, teamName) {
+  const department = typeof row.department === "string" ? row.department.trim() : text(row.department);
+  return {
+    id: String(row.id ?? ""),
+    firstName: text(row.first_name),
+    lastName: text(row.last_name),
+    email: text(row.email),
+    team: teamName || text(row.team),
+    department,
+  };
+}
+
+function kindOf(name) {
+  const value = name.toLowerCase();
+  if (/holiday|vacation|annual|pto/.test(value)) return "holiday";
+  return "unavailable";
+}
+
+function partOf(row) {
+  if (!row.is_part_of_day) return "full";
+  if (row.first_part_of_day && !row.second_part_of_day) return "morning";
+  if (row.second_part_of_day && !row.first_part_of_day) return "afternoon";
+  return "part";
+}
+
+function dayOnly(value) {
+  const match = String(value || "").match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : "";
+}
+
+function iso(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function dateChunks() {
+  const start = new Date();
+  start.setDate(start.getDate() - 14);
+  const end = new Date();
+  end.setDate(end.getDate() + 200);
+  const chunks = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    const from = new Date(cursor);
+    const to = new Date(cursor);
+    to.setDate(to.getDate() + 59);
+    if (to > end) to.setTime(end.getTime());
+    chunks.push([iso(from), iso(to)]);
+    cursor.setTime(to.getTime());
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return chunks;
+}
+
+function normaliseTimes(times) {
+  const clean = (Array.isArray(times) ? times : []).map((item) => String(item || "").trim()).filter((item) => /^([01]\d|2[0-3]):[0-5]\d$/.test(item));
+  return clean.length ? clean : ["08:00", "10:00", "13:30"];
+}
+
+async function saveSettings(input) {
+  isManager(input.username);
+  const current = { ...emptyConfig(), ...readShared("config.json", {}) };
+  const site = String(input.site || "").trim();
+  if (site) sageBase(site);
+  const next = {
+    enabled: Boolean(input.enabled),
+    site,
+    keyProtected: current.keyProtected || "",
+    times: normaliseTimes(input.times || current.times),
+    savedAt: new Date().toISOString(),
+  };
+  const apiKey = String(input.apiKey || "");
+  if (apiKey) {
+    if (apiKey.length < 8 || apiKey.length > 300) throw new Error("That API key does not look valid.");
+    next.keyProtected = await protectKey(apiKey);
+  }
+  writeShared("config.json", next);
+  await refreshSchedule();
+  return publicConfig();
+}
+
+async function testConnection(input) {
+  isManager(input.username);
+  const config = { ...emptyConfig(), ...readShared("config.json", {}) };
+  const site = String(input.site || config.site || "");
+  const base = sageBase(site);
+  let token = String(input.apiKey || "");
+  if (!token) {
+    if (!config.keyProtected) throw new Error("Save an API key first.");
+    token = await unprotectKey(config.keyProtected);
+  }
+  const body = await getJson(new URL(`${base}/employees?page=1`), token);
+  const count = Array.isArray(body?.data) ? body.data.length : 0;
+  const total = Number(body?.meta?.total_entries);
+  return { ok: true, message: `Connected. Sage HR reports ${Number.isFinite(total) ? total : count} employees.` };
+}
+
+function teamByEmployee(teams) {
+  const map = new Map();
+  for (const team of teams) {
+    const name = text(team.name);
+    const ids = team.employee_ids || team.employeeIds || [];
+    for (const id of ids) {
+      const value = id && typeof id === "object" ? id.id : id;
+      if (value != null && value !== "") map.set(String(value), name);
+    }
+  }
+  return map;
+}
+
+async function pullSage(token, base) {
+  const [people, teams, policies] = await Promise.all([
+    getPages(base, "/employees", token, {}),
+    getPages(base, "/teams", token, {}),
+    getPages(base, "/leave-management/policies", token, {}),
+  ]);
+  const teamsById = teamByEmployee(teams);
+  const employees = people
+    .map((row) => keepEmployee(row, teamsById.get(String(row.id)) || ""))
+    .filter((person) => person.id);
+  const policyName = new Map(policies.map((item) => [String(item.id), text(item.name)]));
+  const absences = [];
+  for (const [from, to] of dateChunks()) {
+    const rows = await getPages(base, "/leave-management/requests", token, { from, to });
+    for (const row of rows) {
+      const status = String(row.status_code || row.status || "").toLowerCase().replace(/\s+/g, "_");
+      if (status !== "approved") continue;
+      const start = dayOnly(row.start_date);
+      const end = dayOnly(row.end_date) || start;
+      const part = partOf(row);
+      const item = {
+        id: String(row.id ?? ""),
+        employeeId: String(row.employee_id ?? ""),
+        kind: kindOf(policyName.get(String(row.policy_id)) || ""),
+        start,
+        end,
+        part,
+      };
+      const hours = Number(row.hours);
+      if (part !== "full" && Number.isFinite(hours) && hours > 0) item.hours = hours;
+      if (item.id && item.employeeId && item.start) absences.push(item);
+    }
+  }
+  return { employees, absences };
+}
+
+function availabilityFrom(employees, absences, updatedAt) {
+  const byEmployee = new Map();
+  for (const item of absences) {
+    const list = byEmployee.get(item.employeeId) || [];
+    list.push(item);
+    byEmployee.set(item.employeeId, list);
+  }
+  return {
+    schema: "truedesk.availability.v1",
+    source: "sage-hr",
+    updatedAt,
+    stale: false,
+    warning: "",
+    employees: employees.map((person) => ({ ...person, absences: byEmployee.get(person.id) || [] })),
+  };
+}
+
+function lockPath() {
+  return path.join(folder(APPLICATION), "sync.lock");
+}
+
+function takeLock() {
+  fs.mkdirSync(folder(APPLICATION), { recursive: true });
+  const file = lockPath();
+  const payload = JSON.stringify({ until: Date.now() + 8 * 60 * 1000 });
+  try {
+    fs.writeFileSync(file, payload, { flag: "wx" });
+    return true;
+  } catch {
+    const current = readJson(file, null);
+    if (!current || Number(current.until) < Date.now()) {
+      try {
+        fs.rmSync(file, { force: true });
+        fs.writeFileSync(file, payload, { flag: "wx" });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
+function releaseLock() {
+  fs.rmSync(lockPath(), { force: true });
+}
+
+async function manualSync(input) {
+  isManager(input.username);
+  return synchronise(true);
+}
+
+async function synchronise(force) {
+  const config = { ...emptyConfig(), ...readShared("config.json", {}) };
+  if (!force && !config.enabled) return publicConfig();
+  if (!config.keyProtected) throw new Error("Save an API key first.");
+  if (!takeLock()) return publicConfig();
+  const started = new Date().toISOString();
+  try {
+    const token = await unprotectKey(config.keyProtected);
+    const pulled = await pullSage(token, sageBase(config.site));
+    if (!pulled.employees.length) throw new Error("Sage HR returned no employees. The previous information was kept.");
+    const updatedAt = new Date().toISOString();
+    writeShared("employees.json", { updatedAt, employees: pulled.employees });
+    writeShared("availability.json", availabilityFrom(pulled.employees, pulled.absences, updatedAt));
+    const status = {
+      ...emptyStatus(),
+      lastSuccess: updatedAt,
+      lastAttempt: started,
+      lastError: "",
+      employeeCount: pulled.employees.length,
+      absenceCount: pulled.absences.length,
+      stale: false,
+      sample: false,
+    };
+    status.nextDue = nextDue(config.times, new Date());
+    status.overdue = false;
+    writeShared("sync-status.json", status);
+    return publicConfig();
+  } catch (error) {
+    const previous = { ...emptyStatus(), ...readShared("sync-status.json", {}) };
+    const message = error instanceof Error ? error.message : "Sage HR could not be updated.";
+    writeShared("sync-status.json", {
+      ...previous,
+      lastAttempt: started,
+      lastError: message.slice(0, 300),
+      stale: Boolean(previous.lastSuccess),
+      nextRetry: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      overdue: true,
+    });
+    const availability = readShared("availability.json", null);
+    if (availability && availability.employees) {
+      availability.stale = true;
+      availability.warning = "Sage HR could not be updated. This is the last successful copy.";
+      try {
+        writeShared("availability.json", availability);
+      } catch {
+        // Keep the previous file if the warning cannot be written.
+      }
+    }
+    throw new Error(message);
+  } finally {
+    releaseLock();
+  }
+}
+
+function slotDate(day, time) {
+  const [hour, minute] = time.split(":").map((part) => Number(part));
+  const date = new Date(day);
+  date.setHours(hour, minute, 0, 0);
+  return date;
+}
+
+function workingDaysBack(now, count) {
+  const days = [];
+  const cursor = new Date(now);
+  cursor.setHours(12, 0, 0, 0);
+  while (days.length < count) {
+    const day = cursor.getDay();
+    if (day !== 0 && day !== 6) days.push(new Date(cursor));
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return days;
+}
+
+function recentSlot(times, now) {
+  const slots = [];
+  for (const day of workingDaysBack(now, 6)) {
+    for (const time of normaliseTimes(times)) slots.push(slotDate(day, time));
+  }
+  return slots.filter((slot) => slot.getTime() <= now.getTime()).sort((a, b) => b - a)[0] || null;
+}
+
+function nextDue(times, now) {
+  const upcoming = [];
+  const cursor = new Date(now);
+  for (let index = 0; index < 10; index += 1) {
+    const day = new Date(cursor);
+    if (day.getDay() !== 0 && day.getDay() !== 6) {
+      for (const time of normaliseTimes(times)) {
+        const slot = slotDate(day, time);
+        if (slot.getTime() > now.getTime()) upcoming.push(slot);
+      }
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  upcoming.sort((a, b) => a - b);
+  return upcoming[0] ? upcoming[0].toISOString() : "";
+}
+
+async function refreshSchedule() {
+  const config = { ...emptyConfig(), ...readShared("config.json", {}) };
+  const status = { ...emptyStatus(), ...readShared("sync-status.json", {}) };
+  const due = recentSlot(config.times, new Date());
+  status.nextDue = nextDue(config.times, new Date());
+  status.overdue = Boolean(config.enabled && due && (!status.lastSuccess || Date.parse(status.lastSuccess) < due.getTime()));
+  writeShared("sync-status.json", status);
+}
+
+async function syncIfDue() {
+  const config = { ...emptyConfig(), ...readShared("config.json", {}) };
+  if (!config.enabled || !config.keyProtected) return;
+  const status = { ...emptyStatus(), ...readShared("sync-status.json", {}) };
+  const due = recentSlot(config.times, new Date());
+  if (!due) return;
+  const success = status.lastSuccess ? Date.parse(status.lastSuccess) : 0;
+  if (success >= due.getTime()) return;
+  if (status.lastError && status.nextRetry && Date.parse(status.nextRetry) > Date.now()) return;
+  await synchronise(false);
+}
+
+function saveMappings(input) {
+  isManager(input.username);
+  const employees = new Set((readShared("employees.json", { employees: [] }).employees || []).map((person) => String(person.id)));
+  const next = [];
+  const used = new Map();
+  for (const item of input.mappings || []) {
+    const userId = String(item.userId || "");
+    const sageEmployeeId = String(item.sageEmployeeId || "");
+    if (!userId || !sageEmployeeId) continue;
+    if (employees.size && !employees.has(sageEmployeeId)) throw new Error("That Sage HR employee is not in the latest list.");
+    const row = { userId, sageEmployeeId, duplicateOk: Boolean(item.duplicateOk) };
+    const prior = used.get(sageEmployeeId) || [];
+    prior.push(row);
+    used.set(sageEmployeeId, prior);
+    next.push(row);
+  }
+  for (const group of used.values()) {
+    if (group.length > 1 && group.some((item) => !item.duplicateOk)) {
+      throw new Error("That Sage HR employee is already linked. Tick allow duplicate on each profile that should share them.");
+    }
+  }
+  writeShared("mappings.json", { updatedAt: new Date().toISOString(), mappings: next });
+  return publicConfig();
+}
+
+function loadSample(input) {
+  isManager(input.username);
+  const today = new Date();
+  const day = (offset) => {
+    const date = new Date(today);
+    date.setDate(date.getDate() + offset);
+    return iso(date);
+  };
+  const employees = [
+    { id: "sample-1", firstName: "Lee", lastName: "McDermott", email: "lee.mcdermott@example.com", team: "Accounts", department: "Accounts" },
+    { id: "sample-2", firstName: "Carol", lastName: "Bennett", email: "carol.bennett@example.com", team: "Accounts", department: "Accounts" },
+    { id: "sample-3", firstName: "Amir", lastName: "Khan", email: "amir.khan@example.com", team: "Accounts", department: "Accounts" },
+    { id: "sample-4", firstName: "Priya", lastName: "Shah", email: "priya.shah@example.com", team: "Conveyancing", department: "Legal" },
+  ];
+  const absences = [
+    { id: "sample-a", employeeId: "sample-2", kind: "holiday", start: day(1), end: day(2), part: "full" },
+    { id: "sample-b", employeeId: "sample-3", kind: "unavailable", start: day(0), end: day(0), part: "afternoon" },
+    { id: "sample-c", employeeId: "sample-4", kind: "holiday", start: day(7), end: day(9), part: "full" },
+  ];
+  const updatedAt = new Date().toISOString();
+  writeShared("employees.json", { updatedAt, sample: true, employees });
+  writeShared("availability.json", { ...availabilityFrom(employees, absences, updatedAt), sample: true, warning: "Sample data. A real synchronisation will replace it." });
+  writeShared("sync-status.json", {
+    ...emptyStatus(),
+    lastSuccess: updatedAt,
+    lastAttempt: updatedAt,
+    employeeCount: employees.length,
+    absenceCount: absences.length,
+    sample: true,
+    nextDue: nextDue(["08:00", "10:00", "13:30"], new Date()),
+  });
+  return publicConfig();
+}
+
+function startSchedule() {
+  const tick = () => {
+    syncIfDue().catch(() => {});
+  };
+  setTimeout(tick, 20000);
+  setInterval(tick, 5 * 60 * 1000);
+}
+
+module.exports = {
+  publicConfig,
+  saveSettings,
+  testConnection,
+  manualSync,
+  saveMappings,
+  loadSample,
+  startSchedule,
+};

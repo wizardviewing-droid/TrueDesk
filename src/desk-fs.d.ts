@@ -62,6 +62,12 @@ declare global {
       readRelease: () => Promise<string | null>;
       readTransfers: () => Promise<string | null>;
       writeTransfers: (json: string) => Promise<{ application: boolean; backup: boolean }>;
+      sageRead?: () => Promise<import("@/lib/desk/sage").SagePublic>;
+      sageSave?: (input: { username: string; enabled: boolean; site: string; apiKey?: string; times: string[] }) => Promise<import("@/lib/desk/sage").SagePublic>;
+      sageTest?: (input: { username: string; site?: string; apiKey?: string }) => Promise<{ ok: boolean; message: string }>;
+      sageSync?: (input: { username: string }) => Promise<import("@/lib/desk/sage").SagePublic>;
+      sageMap?: (input: { username: string; mappings: { userId: string; sageEmployeeId: string; duplicateOk?: boolean }[] }) => Promise<import("@/lib/desk/sage").SagePublic>;
+      sageSample?: (input: { username: string }) => Promise<import("@/lib/desk/sage").SagePublic>;
     };
   }
 }

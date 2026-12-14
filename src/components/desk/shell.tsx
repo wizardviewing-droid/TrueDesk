@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Palmtree,
   Plus,
   RefreshCw,
   Save,
@@ -21,6 +22,7 @@ import { todayISO, addDays, parseISODate } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
 import { APP_VERSION } from "@/lib/desk/version";
 import { type View } from "@/lib/desk/types";
+import { AvailabilityView } from "@/components/desk/availability-view";
 import { AcceptModal, DeskAlert } from "@/components/desk/accept-modal";
 import { FileViewer } from "@/components/desk/file-viewer";
 import { CalendarView } from "@/components/desk/calendar-view";
@@ -35,6 +37,7 @@ import { ToolsView } from "@/components/desk/tools-view";
 const NAV: { id: View; label: string; icon: typeof LayoutGrid }[] = [
   { id: "today", label: "My dashboard", icon: LayoutGrid },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "availability", label: "Availability", icon: Palmtree },
   { id: "register", label: "Work list", icon: Table },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "people", label: "Team", icon: Users },
@@ -293,6 +296,7 @@ export function Shell() {
         <main className="min-h-0 flex-1 overflow-auto px-4 pb-8 md:px-8">
           {view === "today" ? <Dashboard key={homeKey} onCalculator={() => setCalculator(true)} /> : null}
           {view === "calendar" ? <CalendarView /> : null}
+          {view === "availability" ? <AvailabilityView /> : null}
           {view === "register" ? <RegisterView /> : null}
           {view === "tools" ? <ToolsView /> : null}
           {view === "people" ? <PeopleView /> : null}

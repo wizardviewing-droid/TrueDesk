@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SageSettings } from "@/components/desk/sage-settings";
 import { useDesk } from "@/lib/desk/store";
 import { PATHS, roleLabel, type Role } from "@/lib/desk/types";
 
@@ -23,7 +24,9 @@ export function PeopleView() {
   const managers = data.users.filter((person) => person.role === "manager").length;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
+    <div className="grid gap-5">
+      {user.role === "manager" ? <SageSettings username={user.username} users={data.users} /> : null}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,0.7fr)]">
       <section className="card overflow-hidden">
         <h1 className="border-b border-line px-5 py-4 text-xl font-semibold text-navy">People</h1>
         <ul>
@@ -150,6 +153,7 @@ export function PeopleView() {
           </label>
           <button className="btn btn-navy" type="submit">Update password</button>
         </form>
+      </div>
       </div>
     </div>
   );

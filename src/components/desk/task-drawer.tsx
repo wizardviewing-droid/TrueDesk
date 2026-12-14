@@ -2,6 +2,8 @@ import { format } from "date-fns";
 import { Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dateForWeekday, parseISODate, todayISO, weekdayInWeek } from "@/lib/desk/dates";
+import { assignmentWarnings, linkedSageEmployee, withAvailability } from "@/lib/desk/sage";
+import { useSageDesk } from "@/lib/desk/sage-client";
 import { useDesk } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, assigneeLabel, canDeleteTask, groupRole, remindMinutes, REPEAT_CHOICES, roleLabel, taskRepeat, taskWeekday, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -21,15 +23,21 @@ export function TaskDrawer() {
   const [note, setNote] = useState("");
   const [choice, setChoice] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [acceptWarning, setAcceptWarning] = useState(false);
+  const sage = useSageDesk();
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (task) setChoice(task.assigneeId);
   }, [task?.assigneeId]);
   if (!data || !user || !editorId || !task) return null;
+  const today = todayISO();
   const notes = data.notes.filter((item) => item.taskId === task.id);
   const files = data.attachments.filter((item) => item.taskId === task.id);
   const assignee = data.users.find((item) => item.id === (choice || task.assigneeId));
   const moving = choice !== "" && choice !== task.assigneeId;
+  const movingId = choice || task.assigneeId;
+  const linkedMoving = Boolean(!movingId.startsWith("group:") && sage.pack?.mappings.some((item) => item.userId === movingId && item.sageEmployeeId));
+  const assignNotes = moving ? assignmentWarnings(linkedMoving ? linkedSageEmployee(sage.pack, movingId) : undefined, task.date || today, today) : [];
   const grouped = groupRole(choice);
   const hint = choice === "group:all"
     ? "Everyone will see this in Team tasks."
@@ -199,30 +207,47 @@ export function TaskDrawer() {
           </div>
           <label>
             <span className="label">Assign to</span>
-            <select className="input" value={choice || task.assigneeId} onChange={(event) => setChoice(event.target.value)}>
+            <select className="input" value={choice || task.assigneeId} onChange={(event) => { setChoice(event.target.value); setAcceptWarning(false); }}>
               {ASSIGN_GROUPS.map((item) => (
                 <option key={item.id} value={item.id}>{item.label}</option>
               ))}
-              {data.users.map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
+              {data.users.map((person) => {
+                const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
+                return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>;
+              })}
             </select>
             <span className="mt-2 block text-sm text-muted">{hint}</span>
+            {moving && assignNotes.length ? (
+              <div className="mt-2 rounded-md bg-gold-soft px-3 py-2 text-sm text-navy">
+                {assignNotes.map((note) => <p key={note}>{note}</p>)}
+                <label className="mt-2 flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={acceptWarning} onChange={(event) => setAcceptWarning(event.target.checked)} />
+                  I still want to assign this
+                </label>
+              </div>
+            ) : null}
             {moving ? (
               <span className="mt-2 flex flex-wrap gap-2">
-                <button type="button" className="btn btn-gold px-3" onClick={() => assignTask(task.id, choice)}>Confirm</button>
-                <button type="button" className="btn btn-ghost px-3" onClick={() => setChoice(task.assigneeId)}>Cancel</button>
+                <button type="button" className="btn btn-gold px-3" disabled={assignNotes.length > 0 && !acceptWarning} onClick={() => { if (assignNotes.length && !acceptWarning) return; assignTask(task.id, choice); setAcceptWarning(false); }}>Confirm</button>
+                <button type="button" className="btn btn-ghost px-3" onClick={() => { setChoice(task.assigneeId); setAcceptWarning(false); }}>Cancel</button>
               </span>
             ) : null}
           </label>
           {!moving && teamMembers(data.users, task.assigneeId).length ? (
             <label>
               <span className="label">Who will do it</span>
-              <select className="input" value={task.doerId || ""} onChange={(event) => updateTask(task.id, { doerId: event.target.value })}>
+              <select className="input" value={task.doerId || ""} onChange={(event) => {
+                const next = event.target.value;
+                const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === next && item.sageEmployeeId));
+                const notesForDoer = assignmentWarnings(linked ? linkedSageEmployee(sage.pack, next) : undefined, task.date || today, today);
+                if (notesForDoer.length && !window.confirm(`${notesForDoer.join("\n\n")}\n\nAssign anyway?`)) return;
+                updateTask(task.id, { doerId: next });
+              }}>
                 <option value="">Not named yet</option>
-                {teamMembers(data.users, task.assigneeId).map((person) => (
-                  <option key={person.id} value={person.id}>{person.name}</option>
-                ))}
+                {teamMembers(data.users, task.assigneeId).map((person) => {
+                  const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
+                  return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>;
+                })}
               </select>
               <span className="mt-2 block text-sm text-muted">Their name shows on Team tasks, and the task is also on their own list. Completing it clears both.</span>
             </label>

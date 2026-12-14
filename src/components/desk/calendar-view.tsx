@@ -8,6 +8,8 @@ import { absencePart, absenceWhen } from "@/lib/desk/absence";
 import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
+import { useSageDesk } from "@/lib/desk/sage-client";
+import { dayAbsences, durationLabel, sageName, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -23,6 +25,11 @@ export function CalendarView() {
   const openCompose = useDesk((s) => s.openCompose);
   const showToast = useDesk((s) => s.showToast);
   const packs = useCompletionPacks(completionsFolder(data?.completionsPath));
+  const sage = useSageDesk();
+  const [showMine, setShowMine] = useState(true);
+  const [showTeam, setShowTeam] = useState(true);
+  const [showOther, setShowOther] = useState(false);
+  const [pickedLeave, setPickedLeave] = useState<SageAbsence | null>(null);
   const [cursor, setCursor] = useState(() => new Date());
   const [selected, setSelected] = useState(todayISO());
   const days = useMemo(() => {
@@ -38,6 +45,25 @@ export function CalendarView() {
 
   if (!data || !user) return null;
   const today = todayISO();
+  const employees = sage.pack?.availability?.employees ?? [];
+  const mySage = sage.pack?.mappings.find((item) => item.userId === user.id)?.sageEmployeeId ?? "";
+  const teamIds = new Set(
+    data.users.filter((person) => person.team === user.team).flatMap((person) => {
+      const link = sage.pack?.mappings.find((item) => item.userId === person.id)?.sageEmployeeId;
+      return link ? [link] : [];
+    }),
+  );
+  const leaveOn = (iso: string) =>
+    employees.flatMap((person) =>
+      dayAbsences(person, iso)
+        .filter((item) => {
+          if (item.kind === "unavailable") return showOther && (teamIds.has(person.id) || person.id === mySage);
+          if (person.id === mySage) return showMine;
+          if (teamIds.has(person.id)) return showTeam;
+          return false;
+        })
+        .map((absence) => ({ person, absence })),
+    );
   const tasks = data.tasks.filter((task) => {
     if (!task.date) return false;
     if (scope === "mine" && task.assigneeId !== user.id && task.doerId !== user.id) return false;
@@ -69,7 +95,15 @@ export function CalendarView() {
             <button type="button" className={scope === "mine" ? "btn btn-navy" : "btn btn-ghost"} onClick={() => setScope("mine")}>Mine</button>
             <button type="button" className={scope === "team" ? "btn btn-navy" : "btn btn-ghost"} onClick={() => setScope("team")}>Team</button>
           </div>
+          <div className="flex flex-wrap gap-3 text-sm text-navy">
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showMine} onChange={(event) => setShowMine(event.target.checked)} /> My holidays</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showTeam} onChange={(event) => setShowTeam(event.target.checked)} /> Team holidays</label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={showOther} onChange={(event) => setShowOther(event.target.checked)} /> Other absences</label>
+          </div>
         </div>
+        {sage.pack?.availability?.warning || sage.pack?.stale ? (
+          <p className="border-b border-line bg-gold-soft px-4 py-2 text-sm font-semibold text-navy">{sage.pack.availability?.warning || "Sage HR could not be updated. Holiday information may be out of date."}</p>
+        ) : null}
         <div className="grid grid-cols-7 border-b border-line bg-paper text-center text-xs font-semibold tracking-wide text-muted uppercase">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
             <div key={day} className="px-1 py-2">{day}</div>
@@ -117,6 +151,11 @@ export function CalendarView() {
                   );
                 })}
                 {away.length > 2 ? <p className="px-1 text-[10px] text-muted">+{away.length - 2} off</p> : null}
+                {leaveOn(iso).slice(0, 2).map(({ person, absence }) => (
+                  <button key={`${person.id}:${absence.id}`} type="button" className={cx("block w-full truncate px-1 text-left text-[10px] font-semibold", absence.kind === "holiday" ? person.id === mySage ? "text-[#9a6b00]" : "text-sky" : "text-coral")} onClick={() => { setSelected(iso); setPickedLeave(absence); }}>
+                    {sageName(person).split(" ")[0]} {absence.kind === "holiday" ? "holiday" : "unavailable"}
+                  </button>
+                ))}
                 {packCount ? <p className="truncate px-1 text-[10px] font-semibold leading-tight text-navy">{packCount} completion{packCount === 1 ? "" : "s"}</p> : null}
                 <div className="mt-1 hidden flex-col gap-1 md:flex">
                   {items.slice(0, 3).map((task) => (
@@ -162,6 +201,17 @@ export function CalendarView() {
             })}
             {packs.packs.some((pack) => pack.date === selected) ? (
               <p className="text-sm font-semibold text-navy">{packs.packs.filter((pack) => pack.date === selected).length} completions</p>
+            ) : null}
+            {leaveOn(selected).map(({ person, absence }) => (
+              <button key={`${person.id}:${absence.id}`} type="button" className="block text-left text-sm font-semibold text-navy" onClick={() => setPickedLeave(absence)}>
+                {sageName(person)} · {absence.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(absence)}
+              </button>
+            ))}
+            {pickedLeave ? (
+              <div className="mt-2 rounded-md bg-paper px-3 py-2">
+                <p className="font-semibold text-navy">{(() => { const person = employees.find((item) => item.id === pickedLeave.employeeId); return person ? sageName(person) : "Employee"; })()}</p>
+                <p className="text-sm text-muted">{pickedLeave.start === pickedLeave.end ? pickedLeave.start : `${pickedLeave.start} to ${pickedLeave.end}`} · {pickedLeave.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(pickedLeave)}</p>
+              </div>
             ) : null}
           </div>
           <button type="button" className="btn btn-gold" onClick={() => openCompose(selected)}>

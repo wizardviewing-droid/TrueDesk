@@ -39,4 +39,10 @@ contextBridge.exposeInMainWorld("trueDesk", {
   readRelease: () => ipcRenderer.invoke("read-release"),
   readTransfers: () => ipcRenderer.invoke("read-transfers"),
   writeTransfers: (json) => ipcRenderer.invoke("write-transfers", json),
+  sageRead: () => ipcRenderer.invoke("sage-read"),
+  sageSave: (input) => ipcRenderer.invoke("sage-save", input),
+  sageTest: (input) => ipcRenderer.invoke("sage-test", input),
+  sageSync: (input) => ipcRenderer.invoke("sage-sync", input),
+  sageMap: (input) => ipcRenderer.invoke("sage-map", input),
+  sageSample: (input) => ipcRenderer.invoke("sage-sample", input),
 });

@@ -5,7 +5,7 @@ const http = require("http");
 const net = require("net");
 const os = require("os");
 const path = require("path");
-const { pathToFileURL } = require("url");
+const sage = require("./sage.cjs");
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("disable-features", "ServiceWorker");
@@ -1136,6 +1136,13 @@ ipcMain.handle("delete-task-copy", async (_event, taskId) => {
   }));
 });
 
+ipcMain.handle("sage-read", async () => sage.publicConfig());
+ipcMain.handle("sage-save", async (_event, input) => sage.saveSettings(input || {}));
+ipcMain.handle("sage-test", async (_event, input) => sage.testConnection(input || {}));
+ipcMain.handle("sage-sync", async (_event, input) => sage.manualSync(input || {}));
+ipcMain.handle("sage-map", async (_event, input) => sage.saveMappings(input || {}));
+ipcMain.handle("sage-sample", async (_event, input) => sage.loadSample(input || {}));
+
 ipcMain.handle("read-release", async () => {
   const buf = await readOptional(path.join(ROOTS.application, "update", "release.json"));
   return buf ? buf.toString("utf8") : null;
@@ -1489,6 +1496,11 @@ async function showDesk(window) {
 
 app.whenReady().then(async () => {
   forgetSavedScreen();
+  try {
+    sage.startSchedule();
+  } catch {
+    // A Sage HR check must not stop the desk opening.
+  }
   const { window, splash } = createWindow();
   try {
     const updating = await syncSharedApp(window);

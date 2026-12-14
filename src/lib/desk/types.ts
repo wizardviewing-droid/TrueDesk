@@ -17,7 +17,7 @@ export type ToolKind =
   | "transfers"
   | "custom";
 export type CustomMode = "sum-by" | "add-days" | "dedupe";
-export type View = "today" | "calendar" | "register" | "tools" | "people";
+export type View = "today" | "calendar" | "register" | "tools" | "people" | "availability";
 export type SheetName = "tasks" | "diary" | "activity";
 
 export const PRACTICES = [

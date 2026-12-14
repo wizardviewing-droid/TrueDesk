@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { dateForWeekday, todayISO, weekdayInWeek } from "@/lib/desk/dates";
+import { assignmentWarnings, linkedSageEmployee, withAvailability } from "@/lib/desk/sage";
+import { useSageDesk } from "@/lib/desk/sage-client";
 import { useDesk, takeCreatedIds } from "@/lib/desk/store";
 import { ASSIGN_GROUPS, groupRole, REPEAT_CHOICES, roleLabel, teamMembers, WEEKDAY_CHOICES, type Priority, type Remind, type Repeat, type Weekday } from "@/lib/desk/types";
 
@@ -21,14 +23,24 @@ export function NewTaskDialog() {
   const [assigneeId, setAssigneeId] = useState(user?.id ?? "");
   const [doerId, setDoerId] = useState("");
   const [note, setNote] = useState("");
+  const [acceptWarning, setAcceptWarning] = useState(false);
+  const sage = useSageDesk();
+  useEffect(() => {
+    setAcceptWarning(false);
+  }, [assigneeId, doerId, date, weekday, when]);
 
   if (!data || !user) return null;
+  const today = todayISO();
+  const taskDate = when === "day" ? weekdayInWeek(weekday, date || today) : date;
+  const focusId = doerId || (assigneeId.startsWith("group:") ? "" : assigneeId);
+  const linkedFocus = Boolean(focusId && sage.pack?.mappings.some((item) => item.userId === focusId && item.sageEmployeeId));
+  const warnings = assignmentWarnings(linkedFocus ? linkedSageEmployee(sage.pack, focusId) : undefined, taskDate, today);
   const assignee = data.users.find((person) => person.id === assigneeId);
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = title.trim();
-    if (!trimmed) return;
+    if (!trimmed || (warnings.length && !acceptWarning)) return;
     const id = createTask(
       {
         title: trimmed,
@@ -167,9 +179,12 @@ export function NewTaskDialog() {
             {ASSIGN_GROUPS.map((item) => (
               <option key={item.id} value={item.id}>{item.label}</option>
             ))}
-            {data.users.map((person) => (
-              <option key={person.id} value={person.id}>{person.name}</option>
-            ))}
+            {data.users.map((person) => {
+              const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
+              return (
+                <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>
+              );
+            })}
           </select>
           <span className="mt-2 block text-sm text-muted">
             {assigneeId === "group:all"
@@ -188,12 +203,24 @@ export function NewTaskDialog() {
             <span className="label">Who will do it</span>
             <select className="input" value={doerId} onChange={(event) => setDoerId(event.target.value)}>
               <option value="">Not named yet</option>
-              {teamMembers(data.users, assigneeId).map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
+              {teamMembers(data.users, assigneeId).map((person) => {
+                const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
+                return (
+                  <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>
+                );
+              })}
             </select>
             <span className="mt-2 block text-sm text-muted">It stays on Team tasks, and it also goes on their own list. Their name shows on the team task.</span>
           </label>
+        ) : null}
+        {warnings.length ? (
+          <div className="rounded-md bg-gold-soft px-3 py-2 text-sm text-navy">
+            {warnings.map((note) => <p key={note}>{note}</p>)}
+            <label className="mt-2 flex items-center gap-2 font-semibold">
+              <input type="checkbox" checked={acceptWarning} onChange={(event) => setAcceptWarning(event.target.checked)} />
+              I still want to assign this
+            </label>
+          </div>
         ) : null}
         <label>
           <span className="label">Note</span>
@@ -202,7 +229,7 @@ export function NewTaskDialog() {
         </div>
         <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">
           <button type="button" className="btn btn-ghost" onClick={closeCompose}>Cancel</button>
-          <button type="submit" className="btn btn-gold" disabled={!title.trim()}>Add task</button>
+          <button type="submit" className="btn btn-gold" disabled={!title.trim() || (warnings.length > 0 && !acceptWarning)}>Add task</button>
         </div>
       </form>
     </div>
