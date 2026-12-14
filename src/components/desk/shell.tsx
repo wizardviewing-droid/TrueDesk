@@ -20,8 +20,10 @@ import { TrueMark } from "@/components/logo";
 import { cx } from "@/lib/cx";
 import { todayISO, addDays, parseISODate } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
+import { useSageDesk } from "@/lib/desk/sage-client";
+import { dayAbsences } from "@/lib/desk/sage";
+import { seesColleague, type View } from "@/lib/desk/types";
 import { APP_VERSION } from "@/lib/desk/version";
-import { type View } from "@/lib/desk/types";
 import { AvailabilityView } from "@/components/desk/availability-view";
 import { AcceptModal, DeskAlert } from "@/components/desk/accept-modal";
 import { FileViewer } from "@/components/desk/file-viewer";
@@ -61,6 +63,42 @@ function saveLabel(phase: SavePhase, savedAt: string | null): string {
   if (phase === "error") return "Save failed";
   if (!savedAt) return "Saved";
   return `Saved ${format(new Date(savedAt), "HH:mm")}`;
+}
+
+function SageCover() {
+  const { pack } = useSageDesk();
+  const data = useDesk((s) => s.data);
+  const user = useDesk((s) => s.user);
+  const noteSageCover = useDesk((s) => s.noteSageCover);
+  const today = todayISO();
+  const signature = (pack?.availability?.employees ?? [])
+    .map((person) => {
+      const hit = dayAbsences(person, today)[0];
+      return hit ? `${person.id}:${hit.kind}:${hit.part}` : "";
+    })
+    .filter(Boolean)
+    .join("|");
+  useEffect(() => {
+    if (!data || !user || !pack?.availability) return;
+    const rows = [];
+    for (const person of pack.availability.employees) {
+      const hits = dayAbsences(person, today);
+      if (!hits.length) continue;
+      const link = pack.mappings.find((item) => item.sageEmployeeId === person.id);
+      if (!link) continue;
+      const colleague = data.users.find((item) => item.id === link.userId);
+      if (!colleague || !seesColleague(user, colleague)) continue;
+      const item = hits.find((hit) => hit.part === "full") ?? hits[0];
+      rows.push({
+        userId: colleague.id,
+        kind: item.kind,
+        part: item.part === "morning" || item.part === "afternoon" ? item.part : "full" as const,
+        date: today,
+      });
+    }
+    if (rows.length) noteSageCover(rows);
+  }, [signature, data, user, noteSageCover, pack, today]);
+  return null;
 }
 
 export function Shell() {
@@ -311,6 +349,7 @@ export function Shell() {
       <FileViewer />
       {calculator ? <DeskCalculator onClose={() => setCalculator(false)} /> : null}
       <Reminders />
+      <SageCover />
       {composing ? <NewTaskDialog /> : null}
       <AcceptModal />
       <DeskAlert />

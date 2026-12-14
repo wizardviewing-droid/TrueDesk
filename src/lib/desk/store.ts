@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { create } from "zustand";
 import { nextRepeatDate, nextWorkingDay, onWorkingDay, parseISODate, todayISO } from "@/lib/desk/dates";
-import { absenceMessage, absencePart, coverTasks, datesBetween } from "@/lib/desk/absence";
+import { absenceMessage, absencePart, coverTasks, datesBetween, sageCoverMessage } from "@/lib/desk/absence";
 import {
   addColleague,
   bootVault,
@@ -131,6 +131,7 @@ type State = {
   setMemoLabel: (id: string, label: string) => void;
   removeTeamMemo: (id: string) => void;
   setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind, part?: "full" | "morning" | "afternoon") => void;
+  noteSageCover: (rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon"; date: string }[]) => void;
   clearAbsence: (userId: string, date: string) => void;
   clearAbsenceDates: (userId: string, dates: string[]) => void;
   setCompletionsPath: (path: string) => void;
@@ -241,6 +242,34 @@ function ensureAbsenceNotices(data: DeskData, user: User): boolean {
       kind: "absence",
     });
     added = true;
+  }
+  return added;
+}
+
+function stampSageCover(data: DeskData, rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon"; date: string }[]): boolean {
+  const today = todayISO();
+  if (!data.notices) data.notices = [];
+  let added = false;
+  for (const row of rows) {
+    if (row.date !== today) continue;
+    const person = data.users.find((item) => item.id === row.userId);
+    if (!person) continue;
+    const count = coverTasks(data.tasks, person.id, today).length;
+    const message = sageCoverMessage(person.name, row.kind, count, row.part, today);
+    for (const viewer of data.users) {
+      if (viewer.id === person.id || !seesColleague(viewer, person)) continue;
+      const id = `off:${viewer.id}:${person.id}:${today}`;
+      if (data.notices.some((notice) => notice.id === id)) continue;
+      data.notices.unshift({
+        id,
+        userId: viewer.id,
+        message,
+        at: new Date().toISOString(),
+        read: false,
+        kind: "absence",
+      });
+      added = true;
+    }
   }
   return added;
 }
@@ -1110,6 +1139,21 @@ export const useDesk = create<State>((set, get) => {
         log(data, actor.id, `${actor.name} marked ${person.name} ${kind === "sick" ? "off sick" : "on holiday"}${portion} for ${span}.`);
       });
       get().showToast(dates.length === 1 ? "Day saved." : `${dates.length} days saved.`);
+    },
+    noteSageCover: (rows) => {
+      const data = get().data;
+      if (!data || !rows.length) return;
+      const today = todayISO();
+      const needed = rows.some((row) => {
+        if (row.date !== today) return false;
+        const person = data.users.find((item) => item.id === row.userId);
+        if (!person) return false;
+        return data.users.some((viewer) => viewer.id !== person.id && seesColleague(viewer, person) && !(data.notices ?? []).some((notice) => notice.id === `off:${viewer.id}:${person.id}:${today}`));
+      });
+      if (!needed) return;
+      edit((latest) => {
+        stampSageCover(latest, rows);
+      });
     },
     clearAbsence: (userId, date) => {
       const actor = get().user;
