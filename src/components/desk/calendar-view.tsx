@@ -164,7 +164,7 @@ export function CalendarView() {
                 {away.length > 2 ? <p className="px-1 text-[10px] text-muted">+{away.length - 2} off</p> : null}
                 {leave.slice(0, 2).map(({ person, absence }) => (
                   <button key={`${person.id}:${absence.id}`} type="button" className={cx("block w-full truncate px-1 text-left text-[10px] font-semibold", absence.kind === "holiday" ? person.id === mySage ? "text-[#9a6b00]" : "text-sky" : "text-coral")} onClick={() => { setSelected(iso); setPickedLeave(absence); }}>
-                    {sageName(person).split(" ")[0]} {absence.kind === "holiday" ? "holiday" : "unavailable"}
+                    {sageName(person).split(" ")[0]} {absence.part === "part" ? (absence.hours ? `${absence.hours}h` : "part day") : absence.kind === "holiday" ? "holiday" : "unavailable"}
                   </button>
                 ))}
                 {leave.length > 2 ? <p className="px-1 text-[10px] text-muted">+{leave.length - 2} more</p> : null}

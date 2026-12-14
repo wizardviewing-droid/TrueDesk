@@ -88,7 +88,8 @@ function SageCover() {
       if (!link) continue;
       const colleague = data.users.find((item) => item.id === link.userId);
       if (!colleague || !seesColleague(user, colleague)) continue;
-      const item = hits.find((hit) => hit.part === "full") ?? hits[0];
+      const item = hits.find((hit) => hit.part === "full") ?? hits.find((hit) => hit.part === "morning" || hit.part === "afternoon");
+      if (!item) continue;
       rows.push({
         userId: colleague.id,
         kind: item.kind,

@@ -386,9 +386,14 @@ function kindOf(name) {
 }
 
 function partOf(row) {
+  const hours = Number(row.hours);
+  const knownHours = Number.isFinite(hours) && hours > 0;
+  // A short booking, such as a one-hour appointment, is not a day off.
+  if (knownHours && hours < 4) return "part";
   if (!row.is_part_of_day) return "full";
   if (row.first_part_of_day && !row.second_part_of_day) return "morning";
   if (row.second_part_of_day && !row.first_part_of_day) return "afternoon";
+  if (knownHours && hours >= 6) return "full";
   return "part";
 }
 

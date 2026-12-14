@@ -104,7 +104,7 @@ function OffList({ title, people, iso, statuses, onPick }: { title: string; peop
   const rows: { person: SageEmployee; absence: SageAbsence | null; label: string }[] = [];
   for (const person of people) {
     const absence = primaryAbsence(dayAbsences(person, iso));
-    if (absence) rows.push({ person, absence, label: absence.kind === "holiday" ? durationLabel(absence) : "Unavailable" });
+    if (absence) rows.push({ person, absence, label: absence.part === "part" || absence.kind === "holiday" ? durationLabel(absence) : "Unavailable" });
     else if (isNonWorkingDay(person, iso, statuses)) rows.push({ person, absence: null, label: "Non-working day" });
   }
   return (
