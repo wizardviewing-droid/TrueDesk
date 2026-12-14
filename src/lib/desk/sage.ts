@@ -1,3 +1,5 @@
+import { ukSpan } from "@/lib/desk/dates";
+
 export type SagePart = "full" | "morning" | "afternoon" | "part";
 export type SageKind = "holiday" | "unavailable";
 
@@ -128,12 +130,12 @@ export function assignmentWarnings(person: SageEmployee | undefined, taskDate: s
   if (todayItems.length) notes.push(`${sageName(person)} is ${availabilityLabel(person, today).toLowerCase()}.`);
   const onDeadline = taskDate === today ? [] : dayAbsences(person, taskDate);
   if (onDeadline.length) {
-    notes.push(`The deadline ${taskDate} falls during their ${onDeadline[0].kind === "holiday" ? "holiday" : "absence"} (${onDeadline[0].start} to ${onDeadline[0].end}).`);
+    notes.push(`The deadline ${ukSpan(taskDate, taskDate)} falls during their ${onDeadline[0].kind === "holiday" ? "holiday" : "absence"} (${ukSpan(onDeadline[0].start, onDeadline[0].end)}).`);
   }
   const horizon = addDaysIso(today, 14);
   const upcoming = (person.absences ?? []).find((item) => item.end >= today && item.start <= horizon && !todayItems.includes(item) && !onDeadline.includes(item));
   if (upcoming) {
-    const span = upcoming.end !== upcoming.start ? `${upcoming.start} to ${upcoming.end}` : upcoming.start;
+    const span = ukSpan(upcoming.start, upcoming.end);
     notes.push(`${sageName(person)} is away ${span}. That may affect this task.`);
   }
   return notes;

@@ -8,6 +8,17 @@ export function toISODate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Day-month-year for the screen. Stored dates stay year-month-day. */
+export function ukDate(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!match) return iso;
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+export function ukSpan(start: string, end: string): string {
+  return start === end ? ukDate(start) : `${ukDate(start)} to ${ukDate(end)}`;
+}
+
 export function todayISO(now = new Date()): string {
   return toISODate(now);
 }

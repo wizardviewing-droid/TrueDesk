@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
-import { parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
+import { parseISODate, todayISO, toISODate, ukDate, ukSpan } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { addDaysIso, dayAbsences, durationLabel, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
@@ -26,10 +26,14 @@ export function AvailabilityView() {
   const me = employees.find((person) => person.id === mapping?.sageEmployeeId);
 
   if (!user || !data) return null;
-  const teamNames = data.users.filter((person) => person.team === user.team).map((person) => person.id);
-  const teamSage = new Set(pack?.mappings.filter((item) => teamNames.includes(item.userId)).map((item) => item.sageEmployeeId) ?? []);
+  const myTeamIds = new Set(
+    data.users
+      .filter((person) => person.role === "client" || person.role === "office" || person.role === "manager" || isAndrewMilnes(person.name, person.username))
+      .map((person) => person.id),
+  );
+  const teamSage = new Set((pack?.mappings ?? []).filter((item) => myTeamIds.has(item.userId)).map((item) => item.sageEmployeeId));
   const mine = me ? [me] : [];
-  const teamPeople = employees.filter((person) => teamSage.has(person.id) || (person.team && person.team.toLowerCase() === user.team.toLowerCase()));
+  const teamPeople = employees.filter((person) => teamSage.has(person.id) || isAndrewMilnes(sageName(person), person.email));
   const company = employees.filter((person) => {
     if (search && !`${sageName(person)} ${person.email}`.toLowerCase().includes(search.trim().toLowerCase())) return false;
     if (team && person.team !== team) return false;
@@ -68,7 +72,7 @@ export function AvailabilityView() {
         <OffList title="Off tomorrow" people={shown} iso={tomorrow} onPick={setPicked} />
         <OffList title="Next working day" people={shown} iso={following} onPick={setPicked} />
       </div>
-      {tab === "company" && onDate ? <OffList title={`Off on ${onDate}`} people={shown} iso={onDate} onPick={setPicked} /> : null}
+      {tab === "company" && onDate ? <OffList title={`Off on ${ukDate(onDate)}`} people={shown} iso={onDate} onPick={setPicked} /> : null}
       <section className="card p-4">
         <h2 className="font-semibold text-navy">Upcoming</h2>
         <ul className="mt-2 grid gap-1">
@@ -76,7 +80,7 @@ export function AvailabilityView() {
             <li key={item.absence.id}>
               <button type="button" className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left hover:bg-paper" onClick={() => setPicked(item.absence)}>
                 <span className="font-medium text-navy">{sageName(item.person)}</span>
-                <span className="text-sm text-muted">{item.absence.start === item.absence.end ? item.absence.start : `${item.absence.start} to ${item.absence.end}`} · {item.absence.kind === "holiday" ? durationLabel(item.absence) : "Unavailable"}</span>
+                <span className="text-sm text-muted">{ukSpan(item.absence.start, item.absence.end)} · {item.absence.kind === "holiday" ? durationLabel(item.absence) : "Unavailable"}</span>
               </button>
             </li>
           ))}
@@ -87,11 +91,16 @@ export function AvailabilityView() {
       {picked ? (
         <button type="button" className="card px-4 py-3 text-left" onClick={() => setPicked(null)}>
           <span className="block font-semibold text-navy">{employeeName(employees, picked.employeeId)}</span>
-          <span className="text-sm text-muted">{picked.start === picked.end ? picked.start : `${picked.start} to ${picked.end}`} · {picked.kind === "holiday" ? durationLabel(picked) : "Unavailable"}</span>
+          <span className="text-sm text-muted">{ukSpan(picked.start, picked.end)} · {picked.kind === "holiday" ? durationLabel(picked) : "Unavailable"}</span>
         </button>
       ) : null}
     </div>
   );
+}
+
+function isAndrewMilnes(name: string, email = ""): boolean {
+  const compact = name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  return compact === "andrew milnes" || email.toLowerCase().includes("andrew.milnes");
 }
 
 function OffList({ title, people, iso, onPick }: { title: string; people: SageEmployee[]; iso: string; onPick: (item: SageAbsence) => void }) {

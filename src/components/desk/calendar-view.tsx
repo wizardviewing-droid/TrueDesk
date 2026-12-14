@@ -6,7 +6,7 @@ import { TaskActions } from "@/components/desk/task-actions";
 import { cx } from "@/lib/cx";
 import { absencePart, absenceWhen } from "@/lib/desk/absence";
 import { completionsFolder } from "@/lib/desk/completions";
-import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
+import { holidayOn, occursOn, parseISODate, todayISO, toISODate, ukSpan } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { dayAbsences, durationLabel, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
@@ -209,7 +209,7 @@ export function CalendarView() {
             {pickedLeave ? (
               <div className="mt-2 rounded-md bg-paper px-3 py-2">
                 <p className="font-semibold text-navy">{(() => { const person = employees.find((item) => item.id === pickedLeave.employeeId); return person ? sageName(person) : "Employee"; })()}</p>
-                <p className="text-sm text-muted">{pickedLeave.start === pickedLeave.end ? pickedLeave.start : `${pickedLeave.start} to ${pickedLeave.end}`} · {pickedLeave.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(pickedLeave)}</p>
+                <p className="text-sm text-muted">{ukSpan(pickedLeave.start, pickedLeave.end)} · {pickedLeave.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(pickedLeave)}</p>
               </div>
             ) : null}
           </div>
