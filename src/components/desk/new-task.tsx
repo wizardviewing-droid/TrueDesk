@@ -31,10 +31,11 @@ export function NewTaskDialog() {
 
   if (!data || !user) return null;
   const today = todayISO();
+  const statuses = sage.pack?.employmentStatuses ?? [];
   const taskDate = when === "day" ? weekdayInWeek(weekday, date || today) : date;
   const focusId = doerId || (assigneeId.startsWith("group:") ? "" : assigneeId);
   const linkedFocus = Boolean(focusId && sage.pack?.mappings.some((item) => item.userId === focusId && item.sageEmployeeId));
-  const warnings = assignmentWarnings(linkedFocus ? linkedSageEmployee(sage.pack, focusId) : undefined, taskDate, today);
+  const warnings = assignmentWarnings(linkedFocus ? linkedSageEmployee(sage.pack, focusId) : undefined, taskDate, today, statuses);
   const assignee = data.users.find((person) => person.id === assigneeId);
 
   function submit(event: React.FormEvent) {
@@ -182,7 +183,7 @@ export function NewTaskDialog() {
             {data.users.map((person) => {
               const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
               return (
-                <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>
+                <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today, statuses)}</option>
               );
             })}
           </select>
@@ -206,7 +207,7 @@ export function NewTaskDialog() {
               {teamMembers(data.users, assigneeId).map((person) => {
                 const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
                 return (
-                  <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>
+                  <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today, statuses)}</option>
                 );
               })}
             </select>

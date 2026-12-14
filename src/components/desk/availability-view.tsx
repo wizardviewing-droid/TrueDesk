@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate, todayISO, toISODate, ukDate, ukSpan } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { addDaysIso, dayAbsences, durationLabel, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee } from "@/lib/desk/sage";
+import { addDaysIso, dayAbsences, durationLabel, isNonWorkingDay, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee, type SageStatusDay } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 import { isAndrewMilnes, isMyTeamUser } from "@/lib/desk/types";
 
@@ -23,6 +23,7 @@ export function AvailabilityView() {
   const tomorrow = addDaysIso(today, 1);
   const following = nextWorkingDay(tomorrow);
   const employees = pack?.availability?.employees ?? [];
+  const statuses = pack?.employmentStatuses ?? [];
   const mapping = pack?.mappings.find((item) => item.userId === user?.id);
   const me = employees.find((person) => person.id === mapping?.sageEmployeeId);
 
@@ -69,11 +70,11 @@ export function AvailabilityView() {
         </div>
       ) : null}
       <div className="grid gap-3 md:grid-cols-3">
-        <OffList title="Off today" people={shown} iso={today} onPick={setPicked} />
-        <OffList title="Off tomorrow" people={shown} iso={tomorrow} onPick={setPicked} />
-        <OffList title="Next working day" people={shown} iso={following} onPick={setPicked} />
+        <OffList title="Off today" people={shown} iso={today} statuses={statuses} onPick={setPicked} />
+        <OffList title="Off tomorrow" people={shown} iso={tomorrow} statuses={statuses} onPick={setPicked} />
+        <OffList title="Next working day" people={shown} iso={following} statuses={statuses} onPick={setPicked} />
       </div>
-      {tab === "company" && onDate ? <OffList title={`Off on ${ukDate(onDate)}`} people={shown} iso={onDate} onPick={setPicked} /> : null}
+      {tab === "company" && onDate ? <OffList title={`Off on ${ukDate(onDate)}`} people={shown} iso={onDate} statuses={statuses} onPick={setPicked} /> : null}
       <section className="card p-4">
         <h2 className="font-semibold text-navy">Upcoming</h2>
         <ul className="mt-2 grid gap-1">
@@ -88,7 +89,7 @@ export function AvailabilityView() {
           {upcoming(shown, today).length === 0 ? <li className="text-sm text-muted">Nothing upcoming.</li> : null}
         </ul>
       </section>
-      {tab !== "mine" ? <Month people={shown} onPick={setPicked} /> : null}
+      {tab !== "mine" ? <Month people={shown} statuses={statuses} onPick={setPicked} /> : null}
       {picked ? (
         <button type="button" className="card px-4 py-3 text-left" onClick={() => setPicked(null)}>
           <span className="block font-semibold text-navy">{employeeName(employees, picked.employeeId)}</span>
@@ -99,21 +100,27 @@ export function AvailabilityView() {
   );
 }
 
-function OffList({ title, people, iso, onPick }: { title: string; people: SageEmployee[]; iso: string; onPick: (item: SageAbsence) => void }) {
-  const rows = people.flatMap((person) => {
+function OffList({ title, people, iso, statuses, onPick }: { title: string; people: SageEmployee[]; iso: string; statuses: SageStatusDay[]; onPick: (item: SageAbsence) => void }) {
+  const rows: { person: SageEmployee; absence: SageAbsence | null; label: string }[] = [];
+  for (const person of people) {
     const absence = primaryAbsence(dayAbsences(person, iso));
-    return absence ? [{ person, absence }] : [];
-  });
+    if (absence) rows.push({ person, absence, label: absence.kind === "holiday" ? durationLabel(absence) : "Unavailable" });
+    else if (isNonWorkingDay(person, iso, statuses)) rows.push({ person, absence: null, label: "Non-working day" });
+  }
   return (
     <section className="card p-4">
       <h2 className="text-sm font-semibold text-navy">{title}</h2>
       <ul className="mt-2 grid gap-1">
-        {rows.length === 0 ? <li className="text-sm text-muted">Nobody.</li> : rows.map(({ person, absence }) => (
-          <li key={`${person.id}:${absence.id}`}>
-            <button type="button" className="text-left text-sm" onClick={() => onPick(absence)}>
-              <span className="font-medium text-navy">{sageName(person)}</span>
-              <span className="text-muted"> · {absence.kind === "holiday" ? durationLabel(absence) : "Unavailable"}</span>
-            </button>
+        {rows.length === 0 ? <li className="text-sm text-muted">Nobody.</li> : rows.map(({ person, absence, label }) => (
+          <li key={`${person.id}:${absence?.id ?? "rest"}`}>
+            {absence ? (
+              <button type="button" className="text-left text-sm" onClick={() => onPick(absence)}>
+                <span className="font-medium text-navy">{sageName(person)}</span>
+                <span className="text-muted"> · {label}</span>
+              </button>
+            ) : (
+              <p className="text-sm"><span className="font-medium text-navy">{sageName(person)}</span><span className="text-muted"> · {label}</span></p>
+            )}
           </li>
         ))}
       </ul>
@@ -132,7 +139,7 @@ function employeeName(people: SageEmployee[], id: string) {
   return person ? sageName(person) : "Employee";
 }
 
-function Month({ people, onPick }: { people: SageEmployee[]; onPick: (item: SageAbsence) => void }) {
+function Month({ people, statuses, onPick }: { people: SageEmployee[]; statuses: SageStatusDay[]; onPick: (item: SageAbsence) => void }) {
   const [cursor, setCursor] = useState(() => new Date());
   const days = useMemo(() => {
     const start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
@@ -158,6 +165,7 @@ function Month({ people, onPick }: { people: SageEmployee[]; onPick: (item: Sage
             const absence = primaryAbsence(dayAbsences(person, iso));
             return absence ? [{ person, absence }] : [];
           });
+          const resting = people.filter((person) => !rows.some((row) => row.person.id === person.id) && isNonWorkingDay(person, iso, statuses));
           return (
             <div key={iso} className={cx("min-h-16 border-r border-b border-line p-1", day.getMonth() !== cursor.getMonth() && "bg-paper")}>
               <span className="text-xs tabular-nums text-muted">{format(parseISODate(iso), "d")}</span>
@@ -166,6 +174,9 @@ function Month({ people, onPick }: { people: SageEmployee[]; onPick: (item: Sage
                   {sageName(person).split(" ")[0]}
                 </button>
               ))}
+              {rows.length < 3 ? resting.slice(0, 3 - rows.length).map((person) => (
+                <p key={`rest:${person.id}`} className="truncate text-[10px] font-semibold text-muted">{sageName(person).split(" ")[0]} non-working</p>
+              )) : null}
               {rows.length > 3 ? <span className="text-[10px] text-muted">+{rows.length - 3}</span> : null}
             </div>
           );

@@ -3,6 +3,10 @@ import { ukSpan } from "@/lib/desk/dates";
 export type SagePart = "full" | "morning" | "afternoon" | "part";
 export type SageKind = "holiday" | "unavailable";
 
+export type SageStatusSpan = { id: string; name: string; start: string; end: string };
+
+export type SageStatusDay = { id: string; name: string; workingDays: number[] };
+
 export type SageAbsence = {
   id: string;
   employeeId: string;
@@ -20,6 +24,9 @@ export type SageEmployee = {
   email: string;
   team: string;
   department: string;
+  employmentStatusId?: string;
+  employmentStatus?: string;
+  statusHistory?: SageStatusSpan[];
   absences?: SageAbsence[];
 };
 
@@ -30,6 +37,7 @@ export type SageAvailability = {
   stale: boolean;
   warning: string;
   sample?: boolean;
+  employmentStatuses?: SageStatusDay[];
   employees: SageEmployee[];
 };
 
@@ -51,6 +59,7 @@ export type SagePublic = {
   sample: boolean;
   employees: SageEmployee[];
   mappings: SageMapping[];
+  employmentStatuses: SageStatusDay[];
   availability: SageAvailability | null;
 };
 
@@ -103,7 +112,34 @@ export function primaryAbsence(items: SageAbsence[]): SageAbsence | undefined {
     ?? items[0];
 }
 
-export function availabilityLabel(person: SageEmployee | undefined, today: string): string {
+export function isoWeekday(iso: string): number {
+  const date = new Date(`${iso}T00:00:00`);
+  const day = date.getDay();
+  return day === 0 ? 7 : day;
+}
+
+export function statusOnDate(person: SageEmployee, iso: string): { id: string; name: string } {
+  const rows = (person.statusHistory ?? []).filter((item) => item.start <= iso && (!item.end || iso <= item.end));
+  rows.sort((left, right) => right.start.localeCompare(left.start));
+  if (rows[0]) return { id: rows[0].id, name: rows[0].name };
+  return { id: person.employmentStatusId || "", name: person.employmentStatus || "" };
+}
+
+export function workingDaysFor(person: SageEmployee, iso: string, statuses: SageStatusDay[]): number[] {
+  const status = statusOnDate(person, iso);
+  const match = statuses.find((item) => item.id && item.id === status.id) || statuses.find((item) => item.name && item.name === status.name);
+  const days = (match?.workingDays ?? [1, 2, 3, 4, 5]).filter((day) => day >= 1 && day <= 7);
+  return days.length ? days : [1, 2, 3, 4, 5];
+}
+
+/** Weekday the person does not work. Ordinary Saturday and Sunday are left off the calendar. */
+export function isNonWorkingDay(person: SageEmployee, iso: string, statuses: SageStatusDay[]): boolean {
+  const weekday = isoWeekday(iso);
+  if (weekday >= 6) return false;
+  return !workingDaysFor(person, iso, statuses).includes(weekday);
+}
+
+export function availabilityLabel(person: SageEmployee | undefined, today: string, statuses: SageStatusDay[] = []): string {
   if (!person) return "Availability unknown";
   const tomorrow = addDaysIso(today, 1);
   const todayItems = dayAbsences(person, today);
@@ -118,19 +154,24 @@ export function availabilityLabel(person: SageEmployee | undefined, today: strin
     if (item.part === "morning") return "On holiday this morning";
     return "On holiday";
   }
+  if (isNonWorkingDay(person, today, statuses)) return "Non-working day";
   if (dayAbsences(person, tomorrow).some((item) => item.kind === "holiday")) return "On holiday tomorrow";
   if (dayAbsences(person, tomorrow).length) return "Unavailable tomorrow";
+  if (isNonWorkingDay(person, tomorrow, statuses)) return "Non-working day tomorrow";
   return "Available";
 }
 
-export function assignmentWarnings(person: SageEmployee | undefined, taskDate: string, today: string): string[] {
+export function assignmentWarnings(person: SageEmployee | undefined, taskDate: string, today: string, statuses: SageStatusDay[] = []): string[] {
   if (!person || !taskDate) return [];
   const notes: string[] = [];
   const todayItems = dayAbsences(person, today);
-  if (todayItems.length) notes.push(`${sageName(person)} is ${availabilityLabel(person, today).toLowerCase()}.`);
+  if (todayItems.length) notes.push(`${sageName(person)} is ${availabilityLabel(person, today, statuses).toLowerCase()}.`);
+  else if (isNonWorkingDay(person, today, statuses)) notes.push(`${sageName(person)} is on a non-working day.`);
   const onDeadline = taskDate === today ? [] : dayAbsences(person, taskDate);
   if (onDeadline.length) {
     notes.push(`The deadline ${ukSpan(taskDate, taskDate)} falls during their ${onDeadline[0].kind === "holiday" ? "holiday" : "absence"} (${ukSpan(onDeadline[0].start, onDeadline[0].end)}).`);
+  } else if (taskDate !== today && isNonWorkingDay(person, taskDate, statuses)) {
+    notes.push(`The deadline ${ukSpan(taskDate, taskDate)} is a non-working day for them.`);
   }
   const horizon = addDaysIso(today, 14);
   const upcoming = (person.absences ?? []).find((item) => item.end >= today && item.start <= horizon && !todayItems.includes(item) && !onDeadline.includes(item));
@@ -151,9 +192,9 @@ export function linkedSageEmployee(
   return pack.availability?.employees.find((person) => person.id === id);
 }
 
-export function withAvailability(name: string, linked: boolean, person: SageEmployee | undefined, today: string): string {
+export function withAvailability(name: string, linked: boolean, person: SageEmployee | undefined, today: string, statuses: SageStatusDay[] = []): string {
   if (!linked) return name;
-  return `${name} – ${person ? availabilityLabel(person, today) : "Availability unknown"}`;
+  return `${name} – ${person ? availabilityLabel(person, today, statuses) : "Availability unknown"}`;
 }
 
 function normName(value: string): string {

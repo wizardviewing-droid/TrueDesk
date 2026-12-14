@@ -9,7 +9,7 @@ import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate, ukSpan } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { dayAbsences, durationLabel, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
+import { dayAbsences, durationLabel, isNonWorkingDay, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, bringsForward, isAndrewMilnes, isMyTeamUser, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -46,6 +46,7 @@ export function CalendarView() {
   if (!data || !user) return null;
   const today = todayISO();
   const employees = sage.pack?.availability?.employees ?? [];
+  const statuses = sage.pack?.employmentStatuses ?? [];
   const mySage = sage.pack?.mappings.find((item) => item.userId === user.id)?.sageEmployeeId ?? "";
   const teamIds = new Set(
     data.users.filter((person) => isMyTeamUser(person)).flatMap((person) => {
@@ -64,6 +65,13 @@ export function CalendarView() {
         return false;
       }));
       return absence ? [{ person, absence }] : [];
+    });
+  const nonWorkingOn = (iso: string) =>
+    employees.filter((person) => {
+      const mine = person.id === mySage;
+      if (mine ? !showMine : onMyTeam(person) ? !showTeam : true) return false;
+      if (leaveOn(iso).some((row) => row.person.id === person.id)) return false;
+      return isNonWorkingDay(person, iso, statuses);
     });
   const tasks = data.tasks.filter((task) => {
     if (!task.date) return false;
@@ -116,6 +124,7 @@ export function CalendarView() {
             const inMonth = day.getMonth() === cursor.getMonth();
             const items = onDay(iso);
             const leave = leaveOn(iso);
+            const resting = nonWorkingOn(iso);
             const holiday = holidayOn(iso);
             const away = (data.absences ?? []).filter((item) => item.date === iso && data.users.some((person) => person.id === item.userId && seesColleague(user, person)));
             const packCount = packs.packs.filter((pack) => pack.date === iso).length;
@@ -159,6 +168,10 @@ export function CalendarView() {
                   </button>
                 ))}
                 {leave.length > 2 ? <p className="px-1 text-[10px] text-muted">+{leave.length - 2} more</p> : null}
+                {resting.slice(0, 2).map((person) => (
+                  <p key={`rest:${person.id}`} className="truncate px-1 text-[10px] font-semibold text-muted">{sageName(person).split(" ")[0]} non-working</p>
+                ))}
+                {resting.length > 2 ? <p className="px-1 text-[10px] text-muted">+{resting.length - 2} non-working</p> : null}
                 {packCount ? <p className="truncate px-1 text-[10px] font-semibold leading-tight text-navy">{packCount} completion{packCount === 1 ? "" : "s"}</p> : null}
                 <div className="mt-1 hidden flex-col gap-1 md:flex">
                   {items.slice(0, 3).map((task) => (
@@ -209,6 +222,9 @@ export function CalendarView() {
               <button key={`${person.id}:${absence.id}`} type="button" className="block text-left text-sm font-semibold text-navy" onClick={() => setPickedLeave(absence)}>
                 {sageName(person)} · {absence.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(absence)}
               </button>
+            ))}
+            {nonWorkingOn(selected).map((person) => (
+              <p key={`rest:${person.id}`} className="text-sm font-semibold text-muted">{sageName(person)} · Non-working day</p>
             ))}
             {pickedLeave ? (
               <div className="mt-2 rounded-md bg-paper px-3 py-2">

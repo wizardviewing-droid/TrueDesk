@@ -44,5 +44,6 @@ contextBridge.exposeInMainWorld("trueDesk", {
   sageTest: (input) => ipcRenderer.invoke("sage-test", input),
   sageSync: (input) => ipcRenderer.invoke("sage-sync", input),
   sageMap: (input) => ipcRenderer.invoke("sage-map", input),
+  sageStatus: (input) => ipcRenderer.invoke("sage-status", input),
   sageSample: (input) => ipcRenderer.invoke("sage-sample", input),
 });

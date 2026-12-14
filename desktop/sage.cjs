@@ -92,6 +92,7 @@ function publicConfig() {
       sageEmployeeId: String(item.sageEmployeeId || ""),
       duplicateOk: Boolean(item.duplicateOk),
     })),
+    employmentStatuses: readStatusConfig(),
     availability: publicAvailability(availability),
   };
 }
@@ -118,6 +119,14 @@ function publicEmployee(person) {
     email: String(person.email || ""),
     team: String(person.team || ""),
     department: String(person.department || ""),
+    employmentStatusId: String(person.employmentStatusId || ""),
+    employmentStatus: String(person.employmentStatus || ""),
+    statusHistory: (Array.isArray(person.statusHistory) ? person.statusHistory : []).map((item) => ({
+      id: String(item.id || ""),
+      name: String(item.name || ""),
+      start: String(item.start || ""),
+      end: String(item.end || ""),
+    })).filter((item) => item.id),
   };
 }
 
@@ -130,6 +139,7 @@ function publicAvailability(file) {
     stale: Boolean(file.stale),
     warning: String(file.warning || ""),
     sample: Boolean(file.sample),
+    employmentStatuses: readStatusConfig(),
     employees: file.employees.map((person) => ({
       ...publicEmployee(person),
       absences: dedupeAbsences((Array.isArray(person.absences) ? person.absences : []).map((item) => {
@@ -298,6 +308,12 @@ function text(value) {
 
 function keepEmployee(row, teamName) {
   const department = typeof row.department === "string" ? row.department.trim() : text(row.department);
+  const history = statusRows(row);
+  const today = iso(new Date());
+  const covering = history.filter((item) => item.start && item.start <= today && (!item.end || today <= item.end));
+  covering.sort((left, right) => right.start.localeCompare(left.start));
+  const current = covering[0] || [...history].reverse().find((item) => !item.end) || history[history.length - 1];
+  const name = text(row.employment_status) || current?.name || "";
   return {
     id: String(row.id ?? ""),
     firstName: text(row.first_name),
@@ -305,7 +321,62 @@ function keepEmployee(row, teamName) {
     email: text(row.email),
     team: teamName || text(row.team),
     department,
+    employmentStatusId: statusKey(current?.id || "", name),
+    employmentStatus: name,
+    statusHistory: history,
   };
+}
+
+function statusRows(row) {
+  const history = Array.isArray(row.employment_status_history) ? row.employment_status_history : [];
+  return history.map((item) => {
+    const name = text(item.employment_statu_name || item.employment_status_name || item.name || "");
+    const id = statusKey(item.employment_status_id ?? item.id ?? "", name);
+    return { id, name, start: dayOnly(item.start_date), end: dayOnly(item.end_date) };
+  }).filter((item) => item.id);
+}
+
+function statusKey(id, name) {
+  if (id != null && String(id) !== "") return String(id);
+  const compact = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return compact ? `name:${compact}` : "";
+}
+
+function normalDays(value) {
+  const days = [...new Set((Array.isArray(value) ? value : [1, 2, 3, 4, 5]).map((day) => Number(day)).filter((day) => day >= 1 && day <= 7))];
+  days.sort((left, right) => left - right);
+  return days.length ? days : [1, 2, 3, 4, 5];
+}
+
+function readStatusConfig() {
+  const file = readShared("employment-status.json", { statuses: [] });
+  const statuses = Array.isArray(file.statuses) ? file.statuses : [];
+  return statuses.map((item) => ({
+    id: String(item.id || ""),
+    name: text(item.name),
+    workingDays: normalDays(item.workingDays),
+  })).filter((item) => item.id);
+}
+
+function collectStatuses(employees) {
+  const names = new Map();
+  for (const person of employees) {
+    if (person.employmentStatusId) names.set(person.employmentStatusId, person.employmentStatus || names.get(person.employmentStatusId) || "");
+    for (const row of person.statusHistory || []) {
+      if (row.id) names.set(row.id, row.name || names.get(row.id) || "");
+    }
+  }
+  return [...names.entries()].map(([id, name]) => ({ id, name: name || id }));
+}
+
+function mergeStatusConfig(employees) {
+  const saved = new Map(readStatusConfig().map((item) => [item.id, item]));
+  const next = collectStatuses(employees).map((item) => {
+    const previous = saved.get(item.id);
+    return { id: item.id, name: item.name || previous?.name || item.id, workingDays: previous ? previous.workingDays : [1, 2, 3, 4, 5] };
+  });
+  writeShared("employment-status.json", { version: 1, updatedAt: new Date().toISOString(), statuses: next });
+  return next;
 }
 
 function kindOf(name) {
@@ -409,7 +480,7 @@ function teamByEmployee(teams) {
 
 async function pullSage(token, base) {
   const [people, teams, policies] = await Promise.all([
-    getPages(base, "/employees", token, {}),
+    getPages(base, "/employees", token, { employment_status_history: "true" }),
     getPages(base, "/teams", token, {}),
     getPages(base, "/leave-management/policies", token, {}),
   ]);
@@ -443,7 +514,7 @@ async function pullSage(token, base) {
   return { employees, absences: dedupeAbsences(absences) };
 }
 
-function availabilityFrom(employees, absences, updatedAt) {
+function availabilityFrom(employees, absences, updatedAt, employmentStatuses) {
   const byEmployee = new Map();
   for (const item of absences) {
     const list = byEmployee.get(item.employeeId) || [];
@@ -456,6 +527,7 @@ function availabilityFrom(employees, absences, updatedAt) {
     updatedAt,
     stale: false,
     warning: "",
+    employmentStatuses: employmentStatuses || readStatusConfig(),
     employees: employees.map((person) => ({ ...person, absences: byEmployee.get(person.id) || [] })),
   };
 }
@@ -506,8 +578,9 @@ async function synchronise(force) {
     const pulled = await pullSage(token, sageBase(config.site));
     if (!pulled.employees.length) throw new Error("Sage HR returned no employees. The previous information was kept.");
     const updatedAt = new Date().toISOString();
+    const employmentStatuses = mergeStatusConfig(pulled.employees);
     writeShared("employees.json", { updatedAt, employees: pulled.employees });
-    writeShared("availability.json", availabilityFrom(pulled.employees, pulled.absences, updatedAt));
+    writeShared("availability.json", availabilityFrom(pulled.employees, pulled.absences, updatedAt, employmentStatuses));
     const status = {
       ...emptyStatus(),
       lastSuccess: updatedAt,
@@ -639,6 +712,26 @@ function saveMappings(input) {
   return publicConfig();
 }
 
+function saveStatusDays(input) {
+  isManager(input.username);
+  const current = new Map(readStatusConfig().map((item) => [item.id, item]));
+  for (const item of input.statuses || []) {
+    const id = String(item.id || "");
+    const existing = current.get(id);
+    if (!existing) continue;
+    existing.workingDays = normalDays(item.workingDays);
+    if (text(item.name)) existing.name = text(item.name);
+  }
+  const statuses = [...current.values()];
+  writeShared("employment-status.json", { version: 1, updatedAt: new Date().toISOString(), statuses });
+  const availability = readShared("availability.json", null);
+  if (availability && Array.isArray(availability.employees)) {
+    availability.employmentStatuses = statuses;
+    writeShared("availability.json", availability);
+  }
+  return publicConfig();
+}
+
 function loadSample(input) {
   isManager(input.username);
   const today = new Date();
@@ -648,10 +741,10 @@ function loadSample(input) {
     return iso(date);
   };
   const employees = [
-    { id: "sample-1", firstName: "Lee", lastName: "McDermott", email: "lee.mcdermott@example.com", team: "Accounts", department: "Accounts" },
-    { id: "sample-2", firstName: "Carol", lastName: "Bennett", email: "carol.bennett@example.com", team: "Accounts", department: "Accounts" },
-    { id: "sample-3", firstName: "Amir", lastName: "Khan", email: "amir.khan@example.com", team: "Accounts", department: "Accounts" },
-    { id: "sample-4", firstName: "Priya", lastName: "Shah", email: "priya.shah@example.com", team: "Conveyancing", department: "Legal" },
+    { id: "sample-1", firstName: "Lee", lastName: "McDermott", email: "lee.mcdermott@example.com", team: "Accounts", department: "Accounts", employmentStatusId: "sample-full", employmentStatus: "Full-time", statusHistory: [{ id: "sample-full", name: "Full-time", start: "2020-01-01", end: "" }] },
+    { id: "sample-2", firstName: "Carol", lastName: "Bennett", email: "carol.bennett@example.com", team: "Accounts", department: "Accounts", employmentStatusId: "sample-full", employmentStatus: "Full-time", statusHistory: [{ id: "sample-full", name: "Full-time", start: "2020-01-01", end: "" }] },
+    { id: "sample-3", firstName: "Amir", lastName: "Khan", email: "amir.khan@example.com", team: "Accounts", department: "Accounts", employmentStatusId: "sample-full", employmentStatus: "Full-time", statusHistory: [{ id: "sample-full", name: "Full-time", start: "2020-01-01", end: "" }] },
+    { id: "sample-4", firstName: "Priya", lastName: "Shah", email: "priya.shah@example.com", team: "Conveyancing", department: "Legal", employmentStatusId: "sample-4day", employmentStatus: "4 day week", statusHistory: [{ id: "sample-4day", name: "4 day week", start: "2020-01-01", end: "" }] },
   ];
   const absences = [
     { id: "sample-a", employeeId: "sample-2", kind: "holiday", start: day(1), end: day(2), part: "full" },
@@ -659,8 +752,10 @@ function loadSample(input) {
     { id: "sample-c", employeeId: "sample-4", kind: "holiday", start: day(7), end: day(9), part: "full" },
   ];
   const updatedAt = new Date().toISOString();
+  const employmentStatuses = mergeStatusConfig(employees).map((item) => item.id === "sample-4day" ? { ...item, workingDays: [1, 2, 3, 4] } : item);
+  writeShared("employment-status.json", { version: 1, updatedAt, statuses: employmentStatuses });
   writeShared("employees.json", { updatedAt, sample: true, employees });
-  writeShared("availability.json", { ...availabilityFrom(employees, absences, updatedAt), sample: true, warning: "Sample data. A real synchronisation will replace it." });
+  writeShared("availability.json", { ...availabilityFrom(employees, absences, updatedAt, employmentStatuses), sample: true, warning: "Sample data. A real synchronisation will replace it." });
   writeShared("sync-status.json", {
     ...emptyStatus(),
     lastSuccess: updatedAt,
@@ -687,6 +782,7 @@ module.exports = {
   testConnection,
   manualSync,
   saveMappings,
+  saveStatusDays,
   loadSample,
   startSchedule,
 };

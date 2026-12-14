@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { sageName, suggestSageId, type SageEmployee, type SageMapping } from "@/lib/desk/sage";
+import { sageName, suggestSageId, type SageEmployee, type SageMapping, type SageStatusDay } from "@/lib/desk/sage";
 import type { User } from "@/lib/desk/types";
 
 const DRAFT_KEY = "truedesk-sage-mapping-draft";
@@ -51,6 +51,8 @@ function mergedMappings(users: User[], saved: SageMapping[], employees: SageEmpl
   });
 }
 
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 export function SageSettings({ username, users }: { username: string; users: User[] }) {
   const { pack, setPack } = useSageDesk();
   const [enabled, setEnabled] = useState(false);
@@ -62,16 +64,19 @@ export function SageSettings({ username, users }: { username: string; users: Use
     Object.entries(readDraft()).filter(([, id]) => id).map(([userId, sageEmployeeId]) => ({ userId, sageEmployeeId })),
   );
   const [query, setQuery] = useState("");
+  const [statusDays, setStatusDays] = useState<SageStatusDay[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
   const touched = useRef(new Set(mappings.map((item) => item.userId)));
   const settingsDirty = useRef(false);
+  const statusDirty = useRef(false);
   const packRef = useRef(pack);
   packRef.current = pack;
   const savedKey = (pack?.mappings ?? []).map((item) => `${item.userId}:${item.sageEmployeeId}:${item.duplicateOk ? 1 : 0}`).join("|");
   const employeeKey = (pack?.employees ?? []).map((person) => person.id).join("|");
   const userKey = users.map((person) => person.id).join("|");
   const timesKey = (pack?.times ?? []).join("|");
+  const statusKey = (pack?.employmentStatuses ?? []).map((item) => `${item.id}:${item.name}:${item.workingDays.join(",")}`).join("|");
 
   useEffect(() => {
     const current = packRef.current;
@@ -96,6 +101,11 @@ export function SageSettings({ username, users }: { username: string; users: Use
     for (const id of touched.current) draft[id] = mappings.find((item) => item.userId === id)?.sageEmployeeId ?? "";
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [mappings]);
+
+  useEffect(() => {
+    if (statusDirty.current) return;
+    setStatusDays(packRef.current?.employmentStatuses ?? []);
+  }, [statusKey]);
 
   const employees = pack?.employees ?? [];
   const filtered = useMemo(() => {
@@ -227,6 +237,57 @@ export function SageSettings({ username, users }: { username: string; users: Use
         >
           Save mapping
         </button>
+      </div>
+
+      <div>
+        <h3 className="font-semibold text-navy">Employment status working days</h3>
+        <p className="mt-1 text-sm text-muted">Sage sends the status name and history, not which days that status works. Tick the working days once for each status. Everyone on it follows those days, including when Sage changes their status.</p>
+        {statusDays.length === 0 ? <p className="mt-3 text-sm text-muted">Synchronise Sage HR first. Each employment status will appear here.</p> : null}
+        <ul className="mt-3 grid gap-2">
+          {statusDays.map((status) => (
+            <li key={status.id} className="rounded-lg bg-paper px-3 py-2">
+              <span className="font-medium text-navy">{status.name || status.id}</span>
+              <span className="ml-2 text-sm text-muted">{status.workingDays.length === 5 && [1, 2, 3, 4, 5].every((day) => status.workingDays.includes(day)) ? "Monday to Friday until you change it" : "Saved"}</span>
+              <span className="mt-2 flex flex-wrap gap-3">
+                {WEEK.map((label, index) => {
+                  const day = index + 1;
+                  const on = status.workingDays.includes(day);
+                  return (
+                    <label key={label} className="flex items-center gap-1 text-sm text-navy">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => {
+                          statusDirty.current = true;
+                          setStatusDays((list) => list.map((item) => {
+                            if (item.id !== status.id) return item;
+                            const workingDays = on ? item.workingDays.filter((value) => value !== day) : [...item.workingDays, day].sort((left, right) => left - right);
+                            return { ...item, workingDays };
+                          }));
+                        }}
+                      />
+                      {label}
+                    </label>
+                  );
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {statusDays.length ? (
+          <button
+            type="button"
+            className="btn btn-navy mt-3"
+            disabled={Boolean(busy)}
+            onClick={() => void run("Working days", async () => {
+              const next = await window.trueDesk!.sageStatus!({ username, statuses: statusDays });
+              statusDirty.current = false;
+              return next;
+            })}
+          >
+            Save working days
+          </button>
+        ) : null}
       </div>
     </section>
   );

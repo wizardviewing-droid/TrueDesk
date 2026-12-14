@@ -1142,6 +1142,7 @@ ipcMain.handle("sage-save", async (_event, input) => sage.saveSettings(input || 
 ipcMain.handle("sage-test", async (_event, input) => sage.testConnection(input || {}));
 ipcMain.handle("sage-sync", async (_event, input) => sage.manualSync(input || {}));
 ipcMain.handle("sage-map", async (_event, input) => sage.saveMappings(input || {}));
+ipcMain.handle("sage-status", async (_event, input) => sage.saveStatusDays(input || {}));
 ipcMain.handle("sage-sample", async (_event, input) => sage.loadSample(input || {}));
 
 ipcMain.handle("read-release", async () => {

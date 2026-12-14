@@ -31,13 +31,14 @@ export function TaskDrawer() {
   }, [task?.assigneeId]);
   if (!data || !user || !editorId || !task) return null;
   const today = todayISO();
+  const statuses = sage.pack?.employmentStatuses ?? [];
   const notes = data.notes.filter((item) => item.taskId === task.id);
   const files = data.attachments.filter((item) => item.taskId === task.id);
   const assignee = data.users.find((item) => item.id === (choice || task.assigneeId));
   const moving = choice !== "" && choice !== task.assigneeId;
   const movingId = choice || task.assigneeId;
   const linkedMoving = Boolean(!movingId.startsWith("group:") && sage.pack?.mappings.some((item) => item.userId === movingId && item.sageEmployeeId));
-  const assignNotes = moving ? assignmentWarnings(linkedMoving ? linkedSageEmployee(sage.pack, movingId) : undefined, task.date || today, today) : [];
+  const assignNotes = moving ? assignmentWarnings(linkedMoving ? linkedSageEmployee(sage.pack, movingId) : undefined, task.date || today, today, statuses) : [];
   const grouped = groupRole(choice);
   const hint = choice === "group:all"
     ? "Everyone will see this in Team tasks."
@@ -213,7 +214,7 @@ export function TaskDrawer() {
               ))}
               {data.users.map((person) => {
                 const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
-                return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>;
+                return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today, statuses)}</option>;
               })}
             </select>
             <span className="mt-2 block text-sm text-muted">{hint}</span>
@@ -239,14 +240,14 @@ export function TaskDrawer() {
               <select className="input" value={task.doerId || ""} onChange={(event) => {
                 const next = event.target.value;
                 const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === next && item.sageEmployeeId));
-                const notesForDoer = assignmentWarnings(linked ? linkedSageEmployee(sage.pack, next) : undefined, task.date || today, today);
+                const notesForDoer = assignmentWarnings(linked ? linkedSageEmployee(sage.pack, next) : undefined, task.date || today, today, statuses);
                 if (notesForDoer.length && !window.confirm(`${notesForDoer.join("\n\n")}\n\nAssign anyway?`)) return;
                 updateTask(task.id, { doerId: next });
               }}>
                 <option value="">Not named yet</option>
                 {teamMembers(data.users, task.assigneeId).map((person) => {
                   const linked = Boolean(sage.pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId));
-                  return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today)}</option>;
+                  return <option key={person.id} value={person.id}>{withAvailability(person.name, linked, linkedSageEmployee(sage.pack, person.id), today, statuses)}</option>;
                 })}
               </select>
               <span className="mt-2 block text-sm text-muted">Their name shows on Team tasks, and the task is also on their own list. Completing it clears both.</span>

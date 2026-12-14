@@ -67,6 +67,7 @@ declare global {
       sageTest?: (input: { username: string; site?: string; apiKey?: string }) => Promise<{ ok: boolean; message: string }>;
       sageSync?: (input: { username: string }) => Promise<import("@/lib/desk/sage").SagePublic>;
       sageMap?: (input: { username: string; mappings: { userId: string; sageEmployeeId: string; duplicateOk?: boolean }[] }) => Promise<import("@/lib/desk/sage").SagePublic>;
+      sageStatus?: (input: { username: string; statuses: { id: string; name: string; workingDays: number[] }[] }) => Promise<import("@/lib/desk/sage").SagePublic>;
       sageSample?: (input: { username: string }) => Promise<import("@/lib/desk/sage").SagePublic>;
     };
   }
