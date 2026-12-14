@@ -147,14 +147,54 @@ export function withAvailability(name: string, linked: boolean, person: SageEmpl
   return `${name} – ${person ? availabilityLabel(person, today) : "Availability unknown"}`;
 }
 
+function normName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function onlyId(matches: SageEmployee[]): string {
+  return matches.length === 1 ? matches[0].id : "";
+}
+
+function nameDistance(left: string, right: string): number {
+  const row = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    let previous = i - 1;
+    row[0] = i;
+    for (let j = 1; j <= right.length; j += 1) {
+      const next = left[i - 1] === right[j - 1] ? previous : Math.min(previous, row[j], row[j - 1]) + 1;
+      previous = row[j];
+      row[j] = next;
+    }
+  }
+  return row[right.length];
+}
+
 export function suggestSageId(user: { name: string; username: string }, employees: SageEmployee[]): string {
-  const email = user.username.includes("@") ? user.username.toLowerCase() : "";
-  const local = user.username.split("@")[0]?.replace(/[._]/g, " ").toLowerCase() ?? "";
-  const name = user.name.trim().toLowerCase();
-  const byEmail = email ? employees.find((person) => person.email.toLowerCase() === email) : undefined;
-  if (byEmail) return byEmail.id;
-  const byName = employees.find((person) => sageName(person).toLowerCase() === name);
-  if (byName) return byName.id;
-  const byLocal = employees.find((person) => sageName(person).toLowerCase() === local);
-  return byLocal?.id ?? "";
+  const name = normName(user.name);
+  const email = user.username.includes("@") ? user.username.toLowerCase().trim() : "";
+  const local = normName(user.username.split("@")[0] ?? "");
+  if (email) {
+    const byEmail = onlyId(employees.filter((person) => person.email.toLowerCase() === email));
+    if (byEmail) return byEmail;
+  }
+  const exact = onlyId(employees.filter((person) => normName(sageName(person)) === name));
+  if (exact) return exact;
+  const parts = name.split(" ").filter(Boolean);
+  if (parts.length >= 2) {
+    const byBoth = onlyId(employees.filter((person) => normName(person.firstName) === parts[0] && normName(person.lastName) === parts[parts.length - 1]));
+    if (byBoth) return byBoth;
+  }
+  const byLocal = onlyId(employees.filter((person) => normName(sageName(person)) === local));
+  if (byLocal) return byLocal;
+  const first = parts[0] || local;
+  if (first.length < 3) return "";
+  const byFirst = onlyId(employees.filter((person) => normName(person.firstName) === first));
+  if (byFirst) return byFirst;
+  if (first.length < 4) return "";
+  return onlyId(employees.filter((person) => {
+    const other = normName(person.firstName);
+    if (other.length < 4) return false;
+    if (other.startsWith(first) || first.startsWith(other)) return Math.abs(other.length - first.length) <= 3;
+    return first.length >= 5 && nameDistance(first, other) <= 2;
+  }));
 }

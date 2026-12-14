@@ -1,8 +1,55 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { sageName, suggestSageId, type SageMapping } from "@/lib/desk/sage";
+import { sageName, suggestSageId, type SageEmployee, type SageMapping } from "@/lib/desk/sage";
 import type { User } from "@/lib/desk/types";
+
+const DRAFT_KEY = "truedesk-sage-mapping-draft";
+
+function readDraft(): Record<string, string> {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function sameMappings(left: SageMapping[], right: SageMapping[]): boolean {
+  if (left.length !== right.length) return false;
+  const byId = new Map(right.map((item) => [item.userId, item]));
+  return left.every((item) => {
+    const other = byId.get(item.userId);
+    return Boolean(other && other.sageEmployeeId === item.sageEmployeeId && Boolean(other.duplicateOk) === Boolean(item.duplicateOk));
+  });
+}
+
+function mergedMappings(users: User[], saved: SageMapping[], employees: SageEmployee[], current: SageMapping[], touched: Set<string>): SageMapping[] {
+  const savedByUser = new Map(saved.filter((item) => item.sageEmployeeId).map((item) => [item.userId, item]));
+  const suggestions = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const person of users) {
+    if (savedByUser.has(person.id) || touched.has(person.id)) continue;
+    const id = suggestSageId(person, employees);
+    if (!id) continue;
+    suggestions.set(person.id, id);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const used = new Set([...savedByUser.values()].map((item) => item.sageEmployeeId));
+  return users.flatMap((person) => {
+    if (touched.has(person.id)) {
+      const mine = current.find((item) => item.userId === person.id);
+      return mine?.sageEmployeeId ? [mine] : [];
+    }
+    const savedRow = savedByUser.get(person.id);
+    if (savedRow) return [savedRow];
+    const id = suggestions.get(person.id) ?? "";
+    if (!id || used.has(id) || (counts.get(id) ?? 0) > 1) return [];
+    return [{ userId: person.id, sageEmployeeId: id }];
+  });
+}
 
 export function SageSettings({ username, users }: { username: string; users: User[] }) {
   const { pack, setPack } = useSageDesk();
@@ -11,18 +58,44 @@ export function SageSettings({ username, users }: { username: string; users: Use
   const [times, setTimes] = useState("08:00, 10:00, 13:30");
   const [apiKey, setApiKey] = useState("");
   const [replacing, setReplacing] = useState(false);
-  const [mappings, setMappings] = useState<SageMapping[]>([]);
+  const [mappings, setMappings] = useState<SageMapping[]>(() =>
+    Object.entries(readDraft()).filter(([, id]) => id).map(([userId, sageEmployeeId]) => ({ userId, sageEmployeeId })),
+  );
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
+  const touched = useRef(new Set(mappings.map((item) => item.userId)));
+  const settingsDirty = useRef(false);
+  const packRef = useRef(pack);
+  packRef.current = pack;
+  const savedKey = (pack?.mappings ?? []).map((item) => `${item.userId}:${item.sageEmployeeId}:${item.duplicateOk ? 1 : 0}`).join("|");
+  const employeeKey = (pack?.employees ?? []).map((person) => person.id).join("|");
+  const userKey = users.map((person) => person.id).join("|");
+  const timesKey = (pack?.times ?? []).join("|");
 
   useEffect(() => {
-    if (!pack) return;
-    setEnabled(pack.enabled);
-    setSite(pack.site);
-    setTimes(pack.times.join(", "));
-    setMappings(pack.mappings);
-  }, [pack]);
+    const current = packRef.current;
+    if (!current || settingsDirty.current) return;
+    setEnabled(current.enabled);
+    setSite(current.site);
+    setTimes(current.times.join(", "));
+  }, [pack?.enabled, pack?.site, timesKey]);
+
+  useEffect(() => {
+    const current = packRef.current;
+    if (!current) return;
+    setMappings((list) => {
+      const next = mergedMappings(users, current.mappings, current.employees, list, touched.current);
+      return sameMappings(list, next) ? list : next;
+    });
+  }, [savedKey, employeeKey, userKey, users]);
+
+  useEffect(() => {
+    if (touched.current.size === 0) return;
+    const draft: Record<string, string> = {};
+    for (const id of touched.current) draft[id] = mappings.find((item) => item.userId === id)?.sageEmployeeId ?? "";
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }, [mappings]);
 
   const employees = pack?.employees ?? [];
   const filtered = useMemo(() => {
@@ -31,15 +104,28 @@ export function SageSettings({ username, users }: { username: string; users: Use
     return employees.filter((person) => `${sageName(person)} ${person.email} ${person.team}`.toLowerCase().includes(needle));
   }, [employees, query]);
 
+  function choose(userId: string, sageEmployeeId: string, duplicateOk?: boolean) {
+    touched.current.add(userId);
+    setMappings((list) => {
+      const rest = list.filter((item) => item.userId !== userId);
+      return sageEmployeeId ? [...rest, { userId, sageEmployeeId, duplicateOk }] : rest;
+    });
+  }
+
   async function run(label: string, action: () => Promise<typeof pack>) {
     setBusy(label);
     setMessage("");
     try {
       const next = await action();
+      if (label === "Mappings") {
+        touched.current.clear();
+        sessionStorage.removeItem(DRAFT_KEY);
+      }
+      if (label === "Save") settingsDirty.current = false;
       if (next) setPack(next);
       setApiKey("");
       setReplacing(false);
-      if (label !== "Test") setMessage("Saved.");
+      if (label !== "Test") setMessage(label === "Mappings" ? "Mapping saved." : "Saved.");
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Sage HR could not be updated.");
     } finally {
@@ -56,12 +142,12 @@ export function SageSettings({ username, users }: { username: string; users: Use
         <p className="mt-1 text-sm text-muted">Read-only. The desk never creates or changes anything in Sage HR. The API key is protected by Windows on this remote desktop and is not shown again after it is saved.</p>
       </div>
       <label className="flex items-center gap-2 text-sm font-semibold text-navy">
-        <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+        <input type="checkbox" checked={enabled} onChange={(event) => { settingsDirty.current = true; setEnabled(event.target.checked); }} />
         Enable Sage HR
       </label>
       <label className="grid gap-1">
         <span className="label">Company Sage HR address</span>
-        <input className="input" placeholder="https://yourcompany.sage.hr" value={site} onChange={(event) => setSite(event.target.value)} />
+        <input className="input" placeholder="https://yourcompany.sage.hr" value={site} onChange={(event) => { settingsDirty.current = true; setSite(event.target.value); }} />
       </label>
       <label className="grid gap-1">
         <span className="label">API key</span>
@@ -76,7 +162,7 @@ export function SageSettings({ username, users }: { username: string; users: Use
       </label>
       <label className="grid gap-1">
         <span className="label">Synchronise on working days</span>
-        <input className="input" value={times} onChange={(event) => setTimes(event.target.value)} />
+        <input className="input" value={times} onChange={(event) => { settingsDirty.current = true; setTimes(event.target.value); }} />
         <span className="text-sm text-muted">Comma-separated times, for example 08:00, 10:00, 13:30. Any open desk can run the update. Only one does.</span>
       </label>
       <div className="flex flex-wrap gap-2">
@@ -97,52 +183,34 @@ export function SageSettings({ username, users }: { username: string; users: Use
 
       <div>
         <h3 className="font-semibold text-navy">Employee mapping</h3>
-        <p className="mt-1 text-sm text-muted">Link each Task Manager profile to a Sage HR employee. Later updates use the Sage ID, not the name.</p>
+        <p className="mt-1 text-sm text-muted">Each person is matched by name where that is obvious. Change any row from the list, then Save mapping. Choices stay while you work.</p>
         <input className="input mt-3" placeholder="Search Sage HR employees" value={query} onChange={(event) => setQuery(event.target.value)} />
+        {employees.length === 0 ? <p className="mt-3 text-sm text-muted">Synchronise Sage HR first. The lists fill once employees have been read.</p> : null}
         <ul className="mt-3 grid gap-2">
           {users.map((person) => {
             const current = mappings.find((item) => item.userId === person.id);
-            const suggested = current?.sageEmployeeId || suggestSageId(person, employees);
             const chosen = current?.sageEmployeeId || "";
             const saved = Boolean(chosen && pack?.mappings.some((item) => item.userId === person.id && item.sageEmployeeId === chosen));
-            return (
+            const clash = chosen ? mappings.filter((item) => item.sageEmployeeId === chosen).length > 1 : false;
+            const options = chosen && !filtered.some((item) => item.id === chosen) ? employees.filter((item) => item.id === chosen).concat(filtered) : filtered;
+            const edited = touched.current.has(person.id);
+                const status = saved ? "Linked" : !chosen ? "Not linked" : edited ? "Selected" : "Suggested";
+                return (
               <li key={person.id} className="grid items-center gap-2 rounded-lg bg-paper px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
                 <span className="font-medium text-navy">{person.name}</span>
-                <select
-                  className="input"
-                  value={chosen}
-                  onChange={(event) => {
-                    const sageEmployeeId = event.target.value;
-                    setMappings((list) => {
-                      const rest = list.filter((item) => item.userId !== person.id);
-                      return sageEmployeeId ? [...rest, { userId: person.id, sageEmployeeId, duplicateOk: current?.duplicateOk }] : rest;
-                    });
-                  }}
-                >
+                <select className="input" value={chosen} onChange={(event) => choose(person.id, event.target.value, current?.duplicateOk)}>
                   <option value="">Select employee</option>
-                  {(chosen && !filtered.some((item) => item.id === chosen) ? employees.filter((item) => item.id === chosen).concat(filtered) : filtered).map((item) => (
+                  {options.map((item) => (
                     <option key={item.id} value={item.id}>{sageName(item)}{item.email ? ` · ${item.email}` : ""}</option>
                   ))}
                 </select>
-                <span className={cx("text-sm font-semibold", saved ? "text-sage" : chosen ? "text-navy" : suggested ? "text-navy" : "text-coral")}>{saved ? "Linked" : chosen ? "Selected" : suggested ? "Suggested" : "Not linked"}</span>
-                {!chosen && suggested ? (
-                  <button
-                    type="button"
-                    className="text-left text-sm font-semibold text-navy sm:col-span-3"
-                    onClick={() => setMappings((list) => [...list.filter((item) => item.userId !== person.id), { userId: person.id, sageEmployeeId: suggested }])}
-                  >
-                    Use suggestion: {sageName(employees.find((item) => item.id === suggested) || { firstName: "employee", lastName: "" })}
-                  </button>
-                ) : null}
-                {chosen ? (
+                <span className={cx("text-sm font-semibold", saved ? "text-sage" : chosen ? "text-navy" : "text-coral")}>{status}</span>
+                {chosen && clash ? (
                   <label className="flex items-center gap-2 text-sm text-navy sm:col-span-3">
                     <input
                       type="checkbox"
                       checked={Boolean(current?.duplicateOk)}
-                      onChange={(event) => {
-                        const duplicateOk = event.target.checked;
-                        setMappings((list) => list.map((item) => item.userId === person.id ? { ...item, duplicateOk } : item));
-                      }}
+                      onChange={(event) => choose(person.id, chosen, event.target.checked)}
                     />
                     Allow this Sage employee to be linked to more than one profile
                   </label>
