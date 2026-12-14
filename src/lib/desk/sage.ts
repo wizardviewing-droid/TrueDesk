@@ -94,6 +94,13 @@ export function dayAbsences(person: SageEmployee, iso: string): SageAbsence[] {
   return (person.absences ?? []).filter((item) => coversDate(item, iso));
 }
 
+export function primaryAbsence(items: SageAbsence[]): SageAbsence | undefined {
+  return items.find((item) => item.kind === "holiday" && item.part === "full")
+    ?? items.find((item) => item.kind === "holiday")
+    ?? items.find((item) => item.part === "full")
+    ?? items[0];
+}
+
 export function availabilityLabel(person: SageEmployee | undefined, today: string): string {
   if (!person) return "Availability unknown";
   const tomorrow = addDaysIso(today, 1);

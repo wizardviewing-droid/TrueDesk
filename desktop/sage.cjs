@@ -96,6 +96,20 @@ function publicConfig() {
   };
 }
 
+function dedupeAbsences(items) {
+  const seen = new Set();
+  const unique = [];
+  for (const item of items) {
+    const logical = [item.employeeId, item.start, item.end, item.kind, item.part].join("|");
+    const idKey = item.id ? `id:${item.employeeId}:${item.id}` : "";
+    if ((idKey && seen.has(idKey)) || seen.has(logical)) continue;
+    if (idKey) seen.add(idKey);
+    seen.add(logical);
+    unique.push(item);
+  }
+  return unique;
+}
+
 function publicEmployee(person) {
   return {
     id: String(person.id || ""),
@@ -118,7 +132,7 @@ function publicAvailability(file) {
     sample: Boolean(file.sample),
     employees: file.employees.map((person) => ({
       ...publicEmployee(person),
-      absences: (Array.isArray(person.absences) ? person.absences : []).map((item) => {
+      absences: dedupeAbsences((Array.isArray(person.absences) ? person.absences : []).map((item) => {
         const part = item.part === "morning" || item.part === "afternoon" || item.part === "part" ? item.part : "full";
         const absence = {
           id: String(item.id || ""),
@@ -131,7 +145,7 @@ function publicAvailability(file) {
         const hours = Number(item.hours);
         if (part !== "full" && Number.isFinite(hours) && hours > 0) absence.hours = hours;
         return absence;
-      }),
+      })),
     })),
   };
 }
@@ -426,7 +440,7 @@ async function pullSage(token, base) {
       if (item.id && item.employeeId && item.start) absences.push(item);
     }
   }
-  return { employees, absences };
+  return { employees, absences: dedupeAbsences(absences) };
 }
 
 function availabilityFrom(employees, absences, updatedAt) {

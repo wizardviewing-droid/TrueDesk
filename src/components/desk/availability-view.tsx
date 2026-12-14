@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { addDaysIso, dayAbsences, durationLabel, nextWorkingDay, sageName, type SageAbsence, type SageEmployee } from "@/lib/desk/sage";
+import { addDaysIso, dayAbsences, durationLabel, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 
 type Tab = "mine" | "team" | "company";
@@ -95,7 +95,10 @@ export function AvailabilityView() {
 }
 
 function OffList({ title, people, iso, onPick }: { title: string; people: SageEmployee[]; iso: string; onPick: (item: SageAbsence) => void }) {
-  const rows = people.flatMap((person) => dayAbsences(person, iso).map((absence) => ({ person, absence })));
+  const rows = people.flatMap((person) => {
+    const absence = primaryAbsence(dayAbsences(person, iso));
+    return absence ? [{ person, absence }] : [];
+  });
   return (
     <section className="card p-4">
       <h2 className="text-sm font-semibold text-navy">{title}</h2>
@@ -146,7 +149,10 @@ function Month({ people, onPick }: { people: SageEmployee[]; onPick: (item: Sage
       <div className="grid grid-cols-7">
         {days.map((day) => {
           const iso = toISODate(day);
-          const rows = people.flatMap((person) => dayAbsences(person, iso).map((absence) => ({ person, absence })));
+          const rows = people.flatMap((person) => {
+            const absence = primaryAbsence(dayAbsences(person, iso));
+            return absence ? [{ person, absence }] : [];
+          });
           return (
             <div key={iso} className={cx("min-h-16 border-r border-b border-line p-1", day.getMonth() !== cursor.getMonth() && "bg-paper")}>
               <span className="text-xs tabular-nums text-muted">{format(parseISODate(iso), "d")}</span>

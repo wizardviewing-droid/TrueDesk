@@ -9,7 +9,7 @@ import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { dayAbsences, durationLabel, sageName, type SageAbsence } from "@/lib/desk/sage";
+import { dayAbsences, durationLabel, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -54,16 +54,15 @@ export function CalendarView() {
     }),
   );
   const leaveOn = (iso: string) =>
-    employees.flatMap((person) =>
-      dayAbsences(person, iso)
-        .filter((item) => {
-          if (item.kind === "unavailable") return showOther && (teamIds.has(person.id) || person.id === mySage);
-          if (person.id === mySage) return showMine;
-          if (teamIds.has(person.id)) return showTeam;
-          return false;
-        })
-        .map((absence) => ({ person, absence })),
-    );
+    employees.flatMap((person) => {
+      const absence = primaryAbsence(dayAbsences(person, iso).filter((item) => {
+        if (item.kind === "unavailable") return showOther && (teamIds.has(person.id) || person.id === mySage);
+        if (person.id === mySage) return showMine;
+        if (teamIds.has(person.id)) return showTeam;
+        return false;
+      }));
+      return absence ? [{ person, absence }] : [];
+    });
   const tasks = data.tasks.filter((task) => {
     if (!task.date) return false;
     if (scope === "mine" && task.assigneeId !== user.id && task.doerId !== user.id) return false;
