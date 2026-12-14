@@ -5,6 +5,7 @@ const http = require("http");
 const net = require("net");
 const os = require("os");
 const path = require("path");
+const { pathToFileURL } = require("url");
 const sage = require("./sage.cjs");
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
