@@ -132,7 +132,11 @@ function isTimeOff(iso: string): boolean {
   return Boolean(holidayOn(iso));
 }
 
-function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual", iso: string): boolean {
+function shownDay(nominal: string, shift: boolean): string {
+  return shift ? onWorkingDay(nominal) : nominal;
+}
+
+function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual", iso: string, shift: boolean): boolean {
   const start = parseISODate(anchor);
   const day = parseISODate(iso);
   const startIndex = start.getFullYear() * 12 + start.getMonth();
@@ -145,7 +149,7 @@ function rolledMatch(anchor: string, repeat: "monthly" | "quarterly" | "annual",
     }
     const nominal = nominalDate(anchor, probe.getFullYear(), probe.getMonth());
     if (nominal < anchor) continue;
-    if (onWorkingDay(nominal) === iso) return true;
+    if (shownDay(nominal, shift) === iso) return true;
   }
   return false;
 }
@@ -180,25 +184,25 @@ function nextMonthWeekday(iso: string, weekday: number, months: number): string 
   return nthInMonth(cursor.getFullYear(), cursor.getMonth(), weekday, index);
 }
 
-function weekMatch(anchor: string, weekday: number, span: number, iso: string): boolean {
+function weekMatch(anchor: string, weekday: number, span: number, iso: string, shift: boolean): boolean {
   const start = addDays(anchor, (weekday - parseISODate(anchor).getDay() + 7) % 7);
-  for (let ahead = 0; ahead <= 6; ahead += 1) {
+  for (let ahead = 0; ahead <= (shift ? 6 : 0); ahead += 1) {
     const nominal = addDays(iso, ahead);
     if (parseISODate(nominal).getDay() !== weekday || nominal < start) continue;
     const gap = utcDay(nominal) - utcDay(start);
-    if (gap % span === 0 && onWorkingDay(nominal) === iso) return true;
+    if (gap % span === 0 && shownDay(nominal, shift) === iso) return true;
   }
   return false;
 }
 
-function monthWeekMatch(anchor: string, weekday: number, months: number, iso: string): boolean {
+function monthWeekMatch(anchor: string, weekday: number, months: number, iso: string, shift: boolean): boolean {
   const start = addDays(anchor, (weekday - parseISODate(anchor).getDay() + 7) % 7);
   const index = weekdayIndex(start);
   const startIndex = parseISODate(start).getFullYear() * 12 + parseISODate(start).getMonth();
-  for (let ahead = 0; ahead <= 6; ahead += 1) {
+  for (let ahead = 0; ahead <= (shift ? 6 : 0); ahead += 1) {
     const nominal = addDays(iso, ahead);
     if (parseISODate(nominal).getDay() !== weekday || nominal < start) continue;
-    if (onWorkingDay(nominal) !== iso) continue;
+    if (shownDay(nominal, shift) !== iso) continue;
     const when = parseISODate(nominal);
     const monthIndex = when.getFullYear() * 12 + when.getMonth();
     if (monthIndex < startIndex || (monthIndex - startIndex) % months !== 0) continue;
@@ -207,27 +211,28 @@ function monthWeekMatch(anchor: string, weekday: number, months: number, iso: st
   return false;
 }
 
-export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string, weekday = ""): boolean {
+export function occursOn(date: string, repeat: "once" | "daily" | "weekly" | "biweekly" | "monthly" | "quarterly" | "annual" | undefined, iso: string, weekday = "", shift = true): boolean {
   if (!date || !iso) return false;
   if (!repeat || repeat === "once") return date === iso;
   const day = weekdayNumber(weekday);
   if (repeat === "daily") return iso >= date;
-  if (day !== null && repeat === "weekly") return weekMatch(date, day, 7, iso);
-  if (day !== null && repeat === "biweekly") return weekMatch(date, day, 14, iso);
-  if (day !== null && repeat === "monthly") return monthWeekMatch(date, day, 1, iso);
-  if (day !== null && repeat === "quarterly") return monthWeekMatch(date, day, 3, iso);
-  if (day !== null && repeat === "annual") return monthWeekMatch(date, day, 12, iso);
+  if (day !== null && repeat === "weekly") return weekMatch(date, day, 7, iso, shift);
+  if (day !== null && repeat === "biweekly") return weekMatch(date, day, 14, iso, shift);
+  if (day !== null && repeat === "monthly") return monthWeekMatch(date, day, 1, iso, shift);
+  if (day !== null && repeat === "quarterly") return monthWeekMatch(date, day, 3, iso, shift);
+  if (day !== null && repeat === "annual") return monthWeekMatch(date, day, 12, iso, shift);
   if (iso < date && repeat !== "monthly" && repeat !== "quarterly" && repeat !== "annual" && repeat !== "biweekly") return false;
   if (repeat === "weekly") return iso >= date && (utcDay(iso) - utcDay(date)) % 7 === 0;
-  if (repeat === "biweekly") return fortnightMatch(date, iso);
-  if (repeat === "monthly" || repeat === "quarterly" || repeat === "annual") return rolledMatch(date, repeat, iso);
+  if (repeat === "biweekly") return fortnightMatch(date, iso, shift);
+  if (repeat === "monthly" || repeat === "quarterly" || repeat === "annual") return rolledMatch(date, repeat, iso, shift);
   return false;
 }
 
-function fortnightMatch(anchor: string, iso: string): boolean {
+function fortnightMatch(anchor: string, iso: string, shift: boolean): boolean {
   if (iso < anchor) return false;
   const span = utcDay(iso) - utcDay(anchor);
-  if (span >= 0 && span % 14 === 0) return onWorkingDay(iso) === iso;
+  if (span >= 0 && span % 14 === 0) return shownDay(iso, shift) === iso;
+  if (!shift) return false;
   for (let ahead = 1; ahead <= 6; ahead += 1) {
     const nominal = addDays(iso, ahead);
     const gap = utcDay(nominal) - utcDay(anchor);

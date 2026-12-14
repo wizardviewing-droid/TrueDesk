@@ -11,7 +11,7 @@ import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { dayAbsences, durationLabel, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
+import { assigneeLabel, bringsForward, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
 export function CalendarView() {
   const data = useDesk((s) => s.data);
@@ -71,7 +71,7 @@ export function CalendarView() {
     return matchesQuery(task, notes, query);
   });
   const onDay = (iso: string) =>
-    tasks.filter((task) => occursOn(task.date, taskRepeat(task), iso, taskWeekday(task))).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+    tasks.filter((task) => occursOn(task.date, taskRepeat(task), iso, taskWeekday(task), bringsForward(task.assigneeId))).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
   const selectedTasks = onDay(selected);
 
   return (

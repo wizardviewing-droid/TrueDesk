@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { addDays, occursOn, parseISODate, todayISO } from "@/lib/desk/dates";
-import { onMyDesk, taskRepeat, taskWeekday, type Absence, type AbsenceKind, type AbsencePart, type Task } from "@/lib/desk/types";
+import { onMyDesk, bringsForward, taskRepeat, taskWeekday, type Absence, type AbsenceKind, type AbsencePart, type Task } from "@/lib/desk/types";
 
 export function datesBetween(from: string, to: string): string[] | null {
   if (!from) return [];
@@ -23,7 +23,7 @@ export function absencePart(value: string | undefined): AbsencePart {
 
 export function coverTasks(tasks: Task[], personId: string, iso: string): Task[] {
   return tasks
-    .filter((task) => task.status !== "done" && onMyDesk(task, personId) && Boolean(task.date) && occursOn(task.date, taskRepeat(task), iso, taskWeekday(task)))
+    .filter((task) => task.status !== "done" && onMyDesk(task, personId) && Boolean(task.date) && occursOn(task.date, taskRepeat(task), iso, taskWeekday(task), bringsForward(task.assigneeId)))
     .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.title.localeCompare(b.title));
 }
 

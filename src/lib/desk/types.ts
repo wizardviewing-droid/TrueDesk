@@ -203,6 +203,11 @@ export function isAssignGroup(id: string): boolean {
   return id === "group:all" || ASSIGN_GROUPS.some((group) => group.id === id);
 }
 
+/** Named tasks move back off weekends and bank holidays. Team tasks stay on their own date. */
+export function bringsForward(assigneeId: string): boolean {
+  return !isAssignGroup(assigneeId);
+}
+
 export function groupRole(id: string): "manager" | "office" | "client" | null {
   if (id === "group:manager") return "manager";
   if (id === "group:office") return "office";

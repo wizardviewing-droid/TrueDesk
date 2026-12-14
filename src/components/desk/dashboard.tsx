@@ -10,7 +10,7 @@ import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk
 import { dayAbsences } from "@/lib/desk/sage";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, memoTeamFor, onMyDesk, scheduleLabel, seesColleague, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
+import { assigneeLabel, bringsForward, memoTeamFor, onMyDesk, scheduleLabel, seesColleague, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 type TeamScreen = "menu" | "memos" | "today" | "tomorrow" | "done" | "overdue" | "later";
@@ -27,7 +27,7 @@ function doneOn(stamp: string): string {
 
 function listFor(pool: Task[], lens: Lens, today: string, byWhen: (a: Task, b: Task) => number, pendingToo: boolean) {
   const live = pool.filter((task) => task.status === "accepted" || (pendingToo && task.status === "pending")).sort(byWhen);
-  const dueToday = (task: Task) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), today, taskWeekday(task));
+  const dueToday = (task: Task) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), today, taskWeekday(task), bringsForward(task.assigneeId));
   const overdue = live.filter((task) => task.date && task.date < today && !dueToday(task));
   const todayTasks = live.filter(dueToday);
   const done = pool
@@ -80,7 +80,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const yourTitle = lens === "done" ? "Today's completed tasks" : lens === "overdue" ? "Your overdue tasks" : lens === "open" ? "Today's outstanding tasks" : "Your tasks – today";
   const teamOpen = team.live;
-  const onDay = (task: Task, day: string) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), day, taskWeekday(task));
+  const onDay = (task: Task, day: string) => Boolean(task.date) && occursOn(task.date, taskRepeat(task), day, taskWeekday(task), bringsForward(task.assigneeId));
   const tomorrow = addDays(today, 1);
   const teamToday = teamOpen.filter((task) => onDay(task, today));
   const teamTomorrow = teamOpen.filter((task) => onDay(task, tomorrow) && !onDay(task, today));
@@ -728,9 +728,9 @@ function Stat({
 
 function TaskRow({ task, index, today, who, files, done, onOpen, onFile }: { task: Task; index: number; today: string; who?: string; files: Attachment[]; done: boolean; onOpen: () => void; onFile: (id: string) => void }) {
   const repeat = taskRepeat(task);
-  const overdue = !done && Boolean(task.date && task.date < today) && !occursOn(task.date, repeat, today, taskWeekday(task));
+  const overdue = !done && Boolean(task.date && task.date < today) && !occursOn(task.date, repeat, today, taskWeekday(task), bringsForward(task.assigneeId));
   const waiting = task.status === "pending";
-  const dueToday = !done && occursOn(task.date, repeat, today, taskWeekday(task));
+  const dueToday = !done && occursOn(task.date, repeat, today, taskWeekday(task), bringsForward(task.assigneeId));
   const warm = index % 2 === 1;
   const bits = [
     task.matter,

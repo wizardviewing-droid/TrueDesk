@@ -54,7 +54,7 @@ import type {
   View,
 } from "@/lib/desk/types";
 import type { DeskRelease } from "@/lib/desk/storage";
-import { canDeleteTask, canMarkSick, groupRole, isAssignGroup, remindMinutes, roleLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
+import { canDeleteTask, canMarkSick, bringsForward, groupRole, isAssignGroup, remindMinutes, roleLabel, seesColleague, seesTeamTask, taskRepeat, taskWeekday, teamMembers } from "@/lib/desk/types";
 import { buildWorkbook } from "@/lib/desk/workbook";
 import { withStandardTools } from "@/lib/desk/seed";
 import { downloadBytes, XLSX_MIME } from "@/lib/desk/tools-run";
@@ -876,7 +876,7 @@ export const useDesk = create<State>((set, get) => {
         if (task.status !== "done" && repeat !== "once") {
           const from = task.date || todayISO();
           const next = nextRepeatDate(from, repeat, todayISO(), taskWeekday(task));
-          const shown = repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || taskWeekday(task) ? onWorkingDay(next) : next;
+          const shown = bringsForward(task.assigneeId) && (repeat === "biweekly" || repeat === "monthly" || repeat === "quarterly" || repeat === "annual" || taskWeekday(task)) ? onWorkingDay(next) : next;
           doneCopy = crypto.randomUUID();
           data.tasks.unshift({
             ...task,
