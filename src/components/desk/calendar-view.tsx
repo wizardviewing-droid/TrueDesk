@@ -9,7 +9,7 @@ import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate, ukSpan } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { dayAbsences, durationLabel, isNonWorkingDay, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
+import { absenceTitle, dayAbsences, isNonWorkingDay, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, bringsForward, isAndrewMilnes, isMyTeamUser, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -164,7 +164,7 @@ export function CalendarView() {
                 {away.length > 2 ? <p className="px-1 text-[10px] text-muted">+{away.length - 2} off</p> : null}
                 {leave.slice(0, 2).map(({ person, absence }) => (
                   <button key={`${person.id}:${absence.id}`} type="button" className={cx("block w-full truncate px-1 text-left text-[10px] font-semibold", absence.kind === "holiday" ? person.id === mySage ? "text-[#9a6b00]" : "text-sky" : "text-coral")} onClick={() => { setSelected(iso); setPickedLeave(absence); }}>
-                    {sageName(person).split(" ")[0]} {absence.part === "part" ? (absence.hours ? `${absence.hours}h` : "part day") : absence.kind === "holiday" ? "holiday" : "unavailable"}
+                    {sageName(person).split(" ")[0]} {absenceTitle(absence)}
                   </button>
                 ))}
                 {leave.length > 2 ? <p className="px-1 text-[10px] text-muted">+{leave.length - 2} more</p> : null}
@@ -220,7 +220,7 @@ export function CalendarView() {
             ) : null}
             {leaveOn(selected).map(({ person, absence }) => (
               <button key={`${person.id}:${absence.id}`} type="button" className="block text-left text-sm font-semibold text-navy" onClick={() => setPickedLeave(absence)}>
-                {sageName(person)} · {absence.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(absence)}
+                {sageName(person)} · {absenceTitle(absence)}
               </button>
             ))}
             {nonWorkingOn(selected).map((person) => (
@@ -229,7 +229,7 @@ export function CalendarView() {
             {pickedLeave ? (
               <div className="mt-2 rounded-md bg-paper px-3 py-2">
                 <p className="font-semibold text-navy">{(() => { const person = employees.find((item) => item.id === pickedLeave.employeeId); return person ? sageName(person) : "Employee"; })()}</p>
-                <p className="text-sm text-muted">{ukSpan(pickedLeave.start, pickedLeave.end)} · {pickedLeave.kind === "holiday" ? "Holiday" : "Unavailable"} · {durationLabel(pickedLeave)}</p>
+                <p className="text-sm text-muted">{ukSpan(pickedLeave.start, pickedLeave.end)} · {absenceTitle(pickedLeave)}</p>
               </div>
             ) : null}
           </div>

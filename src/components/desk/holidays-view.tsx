@@ -1,16 +1,16 @@
 import { format } from "date-fns";
 import { TaskActions } from "@/components/desk/task-actions";
-import { coverTasks, absencePart, absenceWhen } from "@/lib/desk/absence";
+import { coverTasks, absencePart } from "@/lib/desk/absence";
 import { addDays, parseISODate, todayISO } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { dayAbsences, type SageAbsence } from "@/lib/desk/sage";
+import { absenceTitle, dayAbsences, primaryAbsence } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 import { assigneeLabel, seesColleague, type AbsencePart, type DeskData, type User } from "@/lib/desk/types";
 
 type Cover = {
   id: string;
   userId: string;
-  label: "on holiday" | "unavailable" | "off sick";
+  label: string;
   part: AbsencePart;
 };
 
@@ -53,12 +53,13 @@ function coverPeople(
     const colleague = data.users.find((item) => item.id === link.userId);
     if (!colleague || !seesColleague(user, colleague)) continue;
     seen.add(colleague.id);
-    const item = hits.find((hit) => hit.part === "full") ?? hits[0];
+    const item = primaryAbsence(hits);
+    if (!item) continue;
     rows.push({
       id: `sage:${colleague.id}:${iso}`,
       userId: colleague.id,
-      label: item.kind === "holiday" ? "on holiday" : "unavailable",
-      part: sagePart(item),
+      label: absenceTitle(item),
+      part: item.part === "morning" || item.part === "afternoon" ? item.part : "full",
     });
   }
   for (const item of data.absences ?? []) {
@@ -77,10 +78,6 @@ function coverPeople(
   return rows;
 }
 
-function sagePart(item: SageAbsence): AbsencePart {
-  return item.part === "morning" || item.part === "afternoon" ? item.part : "full";
-}
-
 function DayOff({ title, people, empty, when }: { title: string; people: Cover[]; empty: string; when: string }) {
   const data = useDesk((s) => s.data);
   const openTask = useDesk((s) => s.openTask);
@@ -97,7 +94,7 @@ function DayOff({ title, people, empty, when }: { title: string; people: Cover[]
           return (
             <div key={item.id}>
               <h3 className="mb-2 px-1 font-semibold text-navy">
-                {person?.name ?? "Someone"} is {item.label} {absenceWhen(when, item.part)}
+                {person?.name ?? "Someone"} · {item.label}
                 {tasks.length ? ` · ${tasks.length} task${tasks.length === 1 ? "" : "s"}` : " · nothing due"}
               </h3>
               {tasks.length === 0 ? (

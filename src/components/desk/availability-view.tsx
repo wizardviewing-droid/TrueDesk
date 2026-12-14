@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate, todayISO, toISODate, ukDate, ukSpan } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { addDaysIso, dayAbsences, durationLabel, isNonWorkingDay, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee, type SageStatusDay } from "@/lib/desk/sage";
+import { absenceTitle, addDaysIso, dayAbsences, isNonWorkingDay, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee, type SageStatusDay } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 import { isAndrewMilnes, isMyTeamUser } from "@/lib/desk/types";
 
@@ -82,7 +82,7 @@ export function AvailabilityView() {
             <li key={item.absence.id}>
               <button type="button" className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left hover:bg-paper" onClick={() => setPicked(item.absence)}>
                 <span className="font-medium text-navy">{sageName(item.person)}</span>
-                <span className="text-sm text-muted">{ukSpan(item.absence.start, item.absence.end)} · {item.absence.kind === "holiday" ? durationLabel(item.absence) : "Unavailable"}</span>
+                <span className="text-sm text-muted">{ukSpan(item.absence.start, item.absence.end)} · {absenceTitle(item.absence)}</span>
               </button>
             </li>
           ))}
@@ -93,7 +93,7 @@ export function AvailabilityView() {
       {picked ? (
         <button type="button" className="card px-4 py-3 text-left" onClick={() => setPicked(null)}>
           <span className="block font-semibold text-navy">{employeeName(employees, picked.employeeId)}</span>
-          <span className="text-sm text-muted">{ukSpan(picked.start, picked.end)} · {picked.kind === "holiday" ? durationLabel(picked) : "Unavailable"}</span>
+          <span className="text-sm text-muted">{ukSpan(picked.start, picked.end)} · {absenceTitle(picked)}</span>
         </button>
       ) : null}
     </div>
@@ -104,7 +104,7 @@ function OffList({ title, people, iso, statuses, onPick }: { title: string; peop
   const rows: { person: SageEmployee; absence: SageAbsence | null; label: string }[] = [];
   for (const person of people) {
     const absence = primaryAbsence(dayAbsences(person, iso));
-    if (absence) rows.push({ person, absence, label: absence.part === "part" || absence.kind === "holiday" ? durationLabel(absence) : "Unavailable" });
+    if (absence) rows.push({ person, absence, label: absenceTitle(absence) });
     else if (isNonWorkingDay(person, iso, statuses)) rows.push({ person, absence: null, label: "Non-working day" });
   }
   return (

@@ -101,7 +101,7 @@ function dedupeAbsences(items) {
   const seen = new Set();
   const unique = [];
   for (const item of items) {
-    const logical = [item.employeeId, item.start, item.end, item.kind, item.part].join("|");
+    const logical = [item.employeeId, item.start, item.end, item.kind, item.part, item.policy || "", item.timeFrom || "", item.timeTo || ""].join("|");
     const idKey = item.id ? `id:${item.employeeId}:${item.id}` : "";
     if ((idKey && seen.has(idKey)) || seen.has(logical)) continue;
     if (idKey) seen.add(idKey);
@@ -148,12 +148,15 @@ function publicAvailability(file) {
           id: String(item.id || ""),
           employeeId: String(item.employeeId || person.id || ""),
           kind: item.kind === "holiday" ? "holiday" : "unavailable",
+          policy: String(item.policy || "").slice(0, 80),
           start: String(item.start || ""),
           end: String(item.end || item.start || ""),
           part,
         };
         const hours = Number(item.hours);
         if (part !== "full" && Number.isFinite(hours) && hours > 0) absence.hours = hours;
+        if (item.timeFrom) absence.timeFrom = String(item.timeFrom);
+        if (item.timeTo) absence.timeTo = String(item.timeTo);
         return absence;
       })),
     })),
@@ -385,15 +388,35 @@ function kindOf(name) {
   return "unavailable";
 }
 
+function clock(value) {
+  const match = String(value || "").match(/(\d{1,2}):(\d{2})/);
+  if (!match) return "";
+  const hour = Number(match[1]);
+  if (hour > 23) return "";
+  return `${String(hour).padStart(2, "0")}:${match[2]}`;
+}
+
+function timesOf(row) {
+  const bags = [row, row.specific_timespan, row.timespan, row.time].filter((item) => item && typeof item === "object");
+  let from = "";
+  let to = "";
+  for (const bag of bags) {
+    from = from || clock(bag.time_from || bag.specific_time_from || bag.start_time || bag.hours_from || bag.from);
+    to = to || clock(bag.time_to || bag.specific_time_to || bag.end_time || bag.hours_to || bag.to);
+  }
+  return { from, to };
+}
+
 function partOf(row) {
   const hours = Number(row.hours);
   const knownHours = Number.isFinite(hours) && hours > 0;
-  // A short booking, such as a one-hour appointment, is not a day off.
-  if (knownHours && hours < 4) return "part";
-  if (!row.is_part_of_day) return "full";
+  const times = timesOf(row);
+  if (times.from && times.to) return "part";
   if (row.first_part_of_day && !row.second_part_of_day) return "morning";
   if (row.second_part_of_day && !row.first_part_of_day) return "afternoon";
-  if (knownHours && hours >= 6) return "full";
+  // 09:00–13:00 is 4 hours. That is not a full day off.
+  if (knownHours && hours < 7) return "part";
+  if (!row.is_part_of_day) return "full";
   return "part";
 }
 
@@ -502,17 +525,22 @@ async function pullSage(token, base) {
       if (status !== "approved") continue;
       const start = dayOnly(row.start_date);
       const end = dayOnly(row.end_date) || start;
+      const name = policyName.get(String(row.policy_id)) || "";
+      const times = timesOf(row);
       const part = partOf(row);
       const item = {
         id: String(row.id ?? ""),
         employeeId: String(row.employee_id ?? ""),
-        kind: kindOf(policyName.get(String(row.policy_id)) || ""),
+        kind: kindOf(name),
+        policy: name.slice(0, 80),
         start,
         end,
         part,
       };
       const hours = Number(row.hours);
       if (part !== "full" && Number.isFinite(hours) && hours > 0) item.hours = hours;
+      if (times.from) item.timeFrom = times.from;
+      if (times.to) item.timeTo = times.to;
       if (item.id && item.employeeId && item.start) absences.push(item);
     }
   }

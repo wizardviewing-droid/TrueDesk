@@ -131,7 +131,7 @@ type State = {
   setMemoLabel: (id: string, label: string) => void;
   removeTeamMemo: (id: string) => void;
   setAbsence: (userId: string, from: string, to: string, kind: AbsenceKind, part?: "full" | "morning" | "afternoon") => void;
-  noteSageCover: (rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon"; date: string }[]) => void;
+  noteSageCover: (rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon" | "part"; date: string; label?: string }[]) => void;
   clearAbsence: (userId: string, date: string) => void;
   clearAbsenceDates: (userId: string, dates: string[]) => void;
   setCompletionsPath: (path: string) => void;
@@ -246,7 +246,7 @@ function ensureAbsenceNotices(data: DeskData, user: User): boolean {
   return added;
 }
 
-function stampSageCover(data: DeskData, rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon"; date: string }[]): boolean {
+function stampSageCover(data: DeskData, rows: { userId: string; kind: "holiday" | "unavailable"; part: "full" | "morning" | "afternoon" | "part"; date: string; label?: string }[]): boolean {
   const today = todayISO();
   if (!data.notices) data.notices = [];
   let added = false;
@@ -255,11 +255,18 @@ function stampSageCover(data: DeskData, rows: { userId: string; kind: "holiday" 
     const person = data.users.find((item) => item.id === row.userId);
     if (!person) continue;
     const count = coverTasks(data.tasks, person.id, today).length;
-    const message = sageCoverMessage(person.name, row.kind, count, row.part, today);
+    const message = sageCoverMessage(person.name, row.label || (row.kind === "holiday" ? "Holiday" : "Unavailable"), count, row.part, today);
     for (const viewer of data.users) {
       if (viewer.id === person.id || !seesColleague(viewer, person)) continue;
       const id = `off:${viewer.id}:${person.id}:${today}`;
-      if (data.notices.some((notice) => notice.id === id)) continue;
+      const existing = data.notices.find((notice) => notice.id === id);
+      if (existing) {
+        if (existing.message !== message) {
+          existing.message = message;
+          added = true;
+        }
+        continue;
+      }
       data.notices.unshift({
         id,
         userId: viewer.id,
@@ -1148,7 +1155,13 @@ export const useDesk = create<State>((set, get) => {
         if (row.date !== today) return false;
         const person = data.users.find((item) => item.id === row.userId);
         if (!person) return false;
-        return data.users.some((viewer) => viewer.id !== person.id && seesColleague(viewer, person) && !(data.notices ?? []).some((notice) => notice.id === `off:${viewer.id}:${person.id}:${today}`));
+        return data.users.some((viewer) => {
+          if (viewer.id === person.id || !seesColleague(viewer, person)) return false;
+          const existing = (data.notices ?? []).find((notice) => notice.id === `off:${viewer.id}:${person.id}:${today}`);
+          if (!existing) return true;
+          const message = sageCoverMessage(person.name, row.label || (row.kind === "holiday" ? "Holiday" : "Unavailable"), coverTasks(data.tasks, person.id, today).length, row.part, today);
+          return existing.message !== message;
+        });
       });
       if (!needed) return;
       edit((latest) => {

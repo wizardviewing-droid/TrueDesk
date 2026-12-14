@@ -11,10 +11,13 @@ export type SageAbsence = {
   id: string;
   employeeId: string;
   kind: SageKind;
+  policy?: string;
   start: string;
   end: string;
   part: SagePart;
   hours?: number;
+  timeFrom?: string;
+  timeTo?: string;
 };
 
 export type SageEmployee = {
@@ -69,6 +72,15 @@ export function sageName(person: Pick<SageEmployee, "firstName" | "lastName">): 
 
 export function coversDate(item: SageAbsence, iso: string): boolean {
   return item.start <= iso && iso <= item.end;
+}
+
+export function absenceTitle(item: Pick<SageAbsence, "kind" | "policy" | "part" | "hours" | "start" | "end" | "timeFrom" | "timeTo">): string {
+  const name = item.policy?.trim() || (item.kind === "holiday" ? "Holiday" : "Unavailable");
+  if (item.timeFrom && item.timeTo) return `${name} ${item.timeFrom}–${item.timeTo}`;
+  if (item.part === "morning") return `${name}, morning`;
+  if (item.part === "afternoon") return `${name}, afternoon`;
+  if (item.part === "part") return item.hours ? `${name}, ${durationLabel(item).toLowerCase()}` : `${name}, part of the day`;
+  return name;
 }
 
 export function durationLabel(item: Pick<SageAbsence, "start" | "end" | "part" | "hours">): string {
@@ -149,20 +161,11 @@ export function availabilityLabel(person: SageEmployee | undefined, today: strin
   const todayItems = dayAbsences(person, today);
   if (todayItems.length) {
     const item = primaryAbsence(todayItems) ?? todayItems[0];
-    if (item.part === "part") return item.hours ? `Away for ${durationLabel(item).toLowerCase()}` : "Away for part of the day";
-    if (item.kind === "unavailable") {
-      if (item.part === "afternoon") return "Unavailable this afternoon";
-      if (item.part === "morning") return "Unavailable this morning";
-      return "Unavailable";
-    }
-    if (item.part === "afternoon") return "On holiday this afternoon";
-    if (item.part === "morning") return "On holiday this morning";
-    return "On holiday";
+    return absenceTitle(item);
   }
   if (isNonWorkingDay(person, today, statuses)) return "Non-working day";
-  const tomorrowMain = primaryAbsence(dayAbsences(person, tomorrow).filter((item) => item.part !== "part"));
-  if (tomorrowMain?.kind === "holiday") return "On holiday tomorrow";
-  if (tomorrowMain) return tomorrowMain.part === "morning" ? "Unavailable tomorrow morning" : tomorrowMain.part === "afternoon" ? "Unavailable tomorrow afternoon" : "Unavailable tomorrow";
+  const tomorrowMain = primaryAbsence(dayAbsences(person, tomorrow));
+  if (tomorrowMain) return `Tomorrow: ${absenceTitle(tomorrowMain)}`;
   if (isNonWorkingDay(person, tomorrow, statuses)) return "Non-working day tomorrow";
   return "Available";
 }
@@ -176,9 +179,9 @@ export function assignmentWarnings(person: SageEmployee | undefined, taskDate: s
   const onDeadline = taskDate === today ? [] : dayAbsences(person, taskDate);
   const deadline = primaryAbsence(onDeadline);
   if (deadline?.part === "part") {
-    notes.push(`They have a ${durationLabel(deadline).toLowerCase()} booking that day. They are not off all day.`);
+    notes.push(`${absenceTitle(deadline)}. They are not off all day.`);
   } else if (deadline) {
-    notes.push(`The deadline ${ukSpan(taskDate, taskDate)} falls during their ${deadline.kind === "holiday" ? "holiday" : "absence"} (${ukSpan(deadline.start, deadline.end)}).`);
+    notes.push(`The deadline ${ukSpan(taskDate, taskDate)} falls during their ${absenceTitle(deadline)} (${ukSpan(deadline.start, deadline.end)}).`);
   } else if (taskDate !== today && isNonWorkingDay(person, taskDate, statuses)) {
     notes.push(`The deadline ${ukSpan(taskDate, taskDate)} is a non-working day for them.`);
   }

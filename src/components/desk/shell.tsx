@@ -21,7 +21,7 @@ import { cx } from "@/lib/cx";
 import { todayISO, addDays, parseISODate } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { dayAbsences } from "@/lib/desk/sage";
+import { absenceTitle, dayAbsences, primaryAbsence } from "@/lib/desk/sage";
 import { seesColleague, type View } from "@/lib/desk/types";
 import { APP_VERSION } from "@/lib/desk/version";
 import { AvailabilityView } from "@/components/desk/availability-view";
@@ -73,8 +73,8 @@ function SageCover() {
   const today = todayISO();
   const signature = (pack?.availability?.employees ?? [])
     .map((person) => {
-      const hit = dayAbsences(person, today)[0];
-      return hit ? `${person.id}:${hit.kind}:${hit.part}` : "";
+      const hit = primaryAbsence(dayAbsences(person, today));
+      return hit ? `${person.id}:${hit.policy}:${hit.part}:${hit.hours ?? ""}:${hit.timeFrom ?? ""}:${hit.timeTo ?? ""}` : "";
     })
     .filter(Boolean)
     .join("|");
@@ -88,12 +88,13 @@ function SageCover() {
       if (!link) continue;
       const colleague = data.users.find((item) => item.id === link.userId);
       if (!colleague || !seesColleague(user, colleague)) continue;
-      const item = hits.find((hit) => hit.part === "full") ?? hits.find((hit) => hit.part === "morning" || hit.part === "afternoon");
+      const item = primaryAbsence(hits);
       if (!item) continue;
       rows.push({
         userId: colleague.id,
         kind: item.kind,
-        part: item.part === "morning" || item.part === "afternoon" ? item.part : "full" as const,
+        part: item.part,
+        label: absenceTitle(item),
         date: today,
       });
     }

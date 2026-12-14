@@ -55,9 +55,10 @@ export function absenceMessage(name: string, kind: AbsenceKind, count: number, p
   return tasksNeed(`${name} is ${why} ${absenceWhen(date, part)}.`, count);
 }
 
-export function sageCoverMessage(name: string, kind: "holiday" | "unavailable", count: number, part: AbsencePart = "full", date = todayISO()): string {
-  const why = kind === "holiday" ? "on holiday" : "unavailable";
-  return tasksNeed(`${name} is ${why} ${absenceWhen(date, part)}.`, count);
+export function sageCoverMessage(name: string, label: string, count: number, part: AbsencePart | "part" = "full", date = todayISO()): string {
+  if (part === "part") return `${name} has ${label}.`;
+  const when = absenceWhen(date, part === "morning" || part === "afternoon" ? part : "full");
+  return tasksNeed(`${name} has ${label} ${when}.`, count);
 }
 
 export type BookedRange = {
