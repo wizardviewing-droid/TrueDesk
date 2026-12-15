@@ -336,7 +336,7 @@ function text(value) {
 
 function keepEmployee(row, teamName) {
   const department = typeof row.department === "string" ? row.department.trim() : text(row.department);
-  const history = statusRows(row);
+  const history = settleHistory(statusRows(row), text(row.employment_status));
   const today = iso(new Date());
   const covering = history.filter((item) => item.start && item.start <= today && (!item.end || today <= item.end));
   covering.sort((left, right) => right.start.localeCompare(left.start));
@@ -358,9 +358,14 @@ function keepEmployee(row, teamName) {
 function statusRows(row) {
   const history = Array.isArray(row.employment_status_history) ? row.employment_status_history : [];
   return history.map((item) => {
-    const name = text(item.employment_statu_name || item.employment_status_name || item.name || "");
+    const name = text(item.employment_statu_name || item.employment_status_name || item.employment_status || item.name || "");
     const id = statusKey(item.employment_status_id ?? item.id ?? "", name);
-    return { id, name, start: dayOnly(item.start_date), end: dayOnly(item.end_date) };
+    return {
+      id,
+      name,
+      start: dayOnly(item.start_date || item.starts_on || item.from),
+      end: dayOnly(item.end_date || item.ends_on || item.to),
+    };
   }).filter((item) => item.id);
 }
 
@@ -494,8 +499,40 @@ function partOf(row) {
 }
 
 function dayOnly(value) {
-  const match = String(value || "").match(/^(\d{4}-\d{2}-\d{2})/);
-  return match ? match[1] : "";
+  const text = String(value || "").trim();
+  const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDate) return `${isoDate[1]}-${isoDate[2]}-${isoDate[3]}`;
+  const uk = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);
+  if (!uk) return "";
+  return `${uk[3]}-${uk[2].padStart(2, "0")}-${uk[1].padStart(2, "0")}`;
+}
+
+function shiftIso(value, count) {
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  date.setDate(date.getDate() + count);
+  return iso(date);
+}
+
+function settleHistory(rows, currentName) {
+  const parsed = rows.map((row) => ({ ...row }));
+  parsed.sort((left, right) => (left.start || "9999-99-99").localeCompare(right.start || "9999-99-99"));
+  for (let index = 0; index < parsed.length - 1; index += 1) {
+    const next = parsed[index + 1];
+    if (!next.start) continue;
+    const before = shiftIso(next.start, -1);
+    if (!parsed[index].end || parsed[index].end >= next.start) parsed[index].end = before;
+  }
+  const current = text(currentName);
+  if (!current) return parsed;
+  const today = iso(new Date());
+  const open = parsed.filter((row) => (!row.start || row.start <= today) && (!row.end || today <= row.end));
+  open.sort((left, right) => (right.start || "").localeCompare(left.start || ""));
+  const active = open[0];
+  if (active?.name === current) return parsed;
+  if (active && !active.end) active.end = shiftIso(today, -1);
+  parsed.push({ id: statusKey("", current), name: current, start: today, end: "" });
+  return parsed;
 }
 
 function iso(date) {
