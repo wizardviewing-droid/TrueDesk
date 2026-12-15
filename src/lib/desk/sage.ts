@@ -5,7 +5,41 @@ export type SageKind = "holiday" | "unavailable";
 
 export type SageStatusSpan = { id: string; name: string; start: string; end: string };
 
-export type SageStatusDay = { id: string; name: string; workingDays: number[] };
+export type SageStatusDay = { id: string; name: string; workingDays: number[]; custom?: boolean };
+
+function dayNumber(word: string): number {
+  const value = word.toLowerCase();
+  if (value.startsWith("mo")) return 1;
+  if (value.startsWith("tu")) return 2;
+  if (value.startsWith("we")) return 3;
+  if (value.startsWith("th")) return 4;
+  if (value.startsWith("fr")) return 5;
+  if (value.startsWith("sa")) return 6;
+  if (value.startsWith("su")) return 7;
+  return 0;
+}
+
+/** "Mon Wed Fri" is Mon, Wed and Fri. "Monday to Thursday" is that range. */
+export function daysFromStatusName(name: string): number[] | null {
+  const text = name.toLowerCase();
+  const found: number[] = [];
+  for (const match of text.matchAll(/\b(monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)\b/g)) {
+    const day = dayNumber(match[1] ?? "");
+    if (day) found.push(day);
+  }
+  if (!found.length) return null;
+  const unique = [...new Set(found)];
+  if (unique.length === 2 && /(?:\bto\b|[-–—])/.test(text)) {
+    const start = Math.min(found[0], found[1]);
+    const end = Math.max(found[0], found[1]);
+    return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  }
+  return unique.sort((left, right) => left - right);
+}
+
+function untouchedWeek(days: number[]): boolean {
+  return days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day));
+}
 
 export type SageAbsence = {
   id: string;
@@ -144,7 +178,13 @@ export function statusOnDate(person: SageEmployee, iso: string): { id: string; n
 export function workingDaysFor(person: SageEmployee, iso: string, statuses: SageStatusDay[]): number[] {
   const status = statusOnDate(person, iso);
   const match = statuses.find((item) => item.id && item.id === status.id) || statuses.find((item) => item.name && item.name === status.name);
-  const days = (match?.workingDays ?? [1, 2, 3, 4, 5]).filter((day) => day >= 1 && day <= 7);
+  const parsed = daysFromStatusName(status.name || match?.name || "");
+  if (match?.custom) {
+    const chosen = match.workingDays.filter((day) => day >= 1 && day <= 7);
+    return chosen.length ? chosen : [1, 2, 3, 4, 5];
+  }
+  if (parsed && (!match || untouchedWeek(match.workingDays))) return parsed;
+  const days = (match?.workingDays ?? parsed ?? [1, 2, 3, 4, 5]).filter((day) => day >= 1 && day <= 7);
   return days.length ? days : [1, 2, 3, 4, 5];
 }
 

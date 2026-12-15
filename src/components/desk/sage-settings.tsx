@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { sageName, suggestSageId, type SageEmployee, type SageMapping, type SageStatusDay } from "@/lib/desk/sage";
+import { daysFromStatusName, sageName, suggestSageId, type SageEmployee, type SageMapping, type SageStatusDay } from "@/lib/desk/sage";
 import type { User } from "@/lib/desk/types";
 
 const DRAFT_KEY = "truedesk-sage-mapping-draft";
@@ -104,7 +104,12 @@ export function SageSettings({ username, users }: { username: string; users: Use
 
   useEffect(() => {
     if (statusDirty.current) return;
-    setStatusDays(packRef.current?.employmentStatuses ?? []);
+    setStatusDays((packRef.current?.employmentStatuses ?? []).map((status) => {
+      const parsed = daysFromStatusName(status.name);
+      if (status.custom || !parsed) return status;
+      const untouched = status.workingDays.length === 5 && [1, 2, 3, 4, 5].every((day) => status.workingDays.includes(day));
+      return untouched ? { ...status, workingDays: parsed } : status;
+    }));
   }, [statusKey]);
 
   const employees = pack?.employees ?? [];
@@ -241,13 +246,13 @@ export function SageSettings({ username, users }: { username: string; users: Use
 
       <div>
         <h3 className="font-semibold text-navy">Employment status working days</h3>
-        <p className="mt-1 text-sm text-muted">Sage sends the status name and history, not which days that status works. Tick the working days once for each status. Everyone on it follows those days, including when Sage changes their status.</p>
+        <p className="mt-1 text-sm text-muted">If the status name lists the days, such as Mon Wed Fri, those are the working days. Tick the boxes to override a status that does not name its days.</p>
         {statusDays.length === 0 ? <p className="mt-3 text-sm text-muted">Synchronise Sage HR first. Each employment status will appear here.</p> : null}
         <ul className="mt-3 grid gap-2">
           {statusDays.map((status) => (
             <li key={status.id} className="rounded-lg bg-paper px-3 py-2">
               <span className="font-medium text-navy">{status.name || status.id}</span>
-              <span className="ml-2 text-sm text-muted">{status.workingDays.length === 5 && [1, 2, 3, 4, 5].every((day) => status.workingDays.includes(day)) ? "Monday to Friday until you change it" : "Saved"}</span>
+              <span className="ml-2 text-sm text-muted">{status.custom ? "Saved" : daysFromStatusName(status.name) ? "Read from the status name" : "Monday to Friday until you change it"}</span>
               <span className="mt-2 flex flex-wrap gap-3">
                 {WEEK.map((label, index) => {
                   const day = index + 1;

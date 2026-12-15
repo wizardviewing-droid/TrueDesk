@@ -370,6 +370,53 @@ function statusKey(id, name) {
   return compact ? `name:${compact}` : "";
 }
 
+function dayNumber(word) {
+  const value = String(word || "").toLowerCase();
+  if (value.startsWith("mo")) return 1;
+  if (value.startsWith("tu")) return 2;
+  if (value.startsWith("we")) return 3;
+  if (value.startsWith("th")) return 4;
+  if (value.startsWith("fr")) return 5;
+  if (value.startsWith("sa")) return 6;
+  if (value.startsWith("su")) return 7;
+  return 0;
+}
+
+function daysFromName(name) {
+  const text = String(name || "").toLowerCase();
+  const found = [];
+  const pattern = /\b(monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)\b/g;
+  let match = pattern.exec(text);
+  while (match) {
+    const day = dayNumber(match[1]);
+    if (day) found.push(day);
+    match = pattern.exec(text);
+  }
+  if (!found.length) return null;
+  const unique = [...new Set(found)];
+  if (unique.length === 2 && /(?:\bto\b|[-–—])/.test(text)) {
+    const start = Math.min(found[0], found[1]);
+    const end = Math.max(found[0], found[1]);
+    const span = [];
+    for (let day = start; day <= end; day += 1) span.push(day);
+    return span;
+  }
+  unique.sort((left, right) => left - right);
+  return unique;
+}
+
+function defaultWeek(days) {
+  return days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day));
+}
+
+function chosenDays(name, previous) {
+  const parsed = daysFromName(name);
+  if (previous?.custom) return normalDays(previous.workingDays);
+  if (parsed && (!previous || defaultWeek(normalDays(previous.workingDays)))) return parsed;
+  if (previous) return normalDays(previous.workingDays);
+  return parsed || [1, 2, 3, 4, 5];
+}
+
 function normalDays(value) {
   const days = [...new Set((Array.isArray(value) ? value : [1, 2, 3, 4, 5]).map((day) => Number(day)).filter((day) => day >= 1 && day <= 7))];
   days.sort((left, right) => left - right);
@@ -383,6 +430,7 @@ function readStatusConfig() {
     id: String(item.id || ""),
     name: text(item.name),
     workingDays: normalDays(item.workingDays),
+    custom: Boolean(item.custom),
   })).filter((item) => item.id);
 }
 
@@ -401,7 +449,7 @@ function mergeStatusConfig(employees) {
   const saved = new Map(readStatusConfig().map((item) => [item.id, item]));
   const next = collectStatuses(employees).map((item) => {
     const previous = saved.get(item.id);
-    return { id: item.id, name: item.name || previous?.name || item.id, workingDays: previous ? previous.workingDays : [1, 2, 3, 4, 5] };
+    return { id: item.id, name: item.name || previous?.name || item.id, workingDays: chosenDays(item.name || previous?.name || "", previous), custom: Boolean(previous?.custom) };
   });
   writeShared("employment-status.json", { version: 1, updatedAt: new Date().toISOString(), statuses: next });
   return next;
@@ -781,6 +829,7 @@ function saveStatusDays(input) {
     const existing = current.get(id);
     if (!existing) continue;
     existing.workingDays = normalDays(item.workingDays);
+    existing.custom = true;
     if (text(item.name)) existing.name = text(item.name);
   }
   const statuses = [...current.values()];
