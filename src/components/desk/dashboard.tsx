@@ -10,7 +10,7 @@ import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk
 import { dayAbsences } from "@/lib/desk/sage";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
-import { assigneeLabel, bringsForward, memoTeamFor, onMyDesk, scheduleLabel, seesColleague, seesMemo, seesTeamTask, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Task } from "@/lib/desk/types";
+import { assigneeLabel, bringsForward, memoTeamFor, onMyDesk, scheduleLabel, seesMemo, seesTeamTask, seesWhoIsOff, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Role, type Task } from "@/lib/desk/types";
 
 type Lens = "all" | "open" | "overdue" | "done";
 type TeamScreen = "menu" | "memos" | "today" | "tomorrow" | "done" | "overdue" | "later";
@@ -48,6 +48,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const [lens, setLens] = useState<Lens>("all");
   const [board, setBoard] = useState<"mine" | "team">("mine");
   const [teamScreen, setTeamScreen] = useState<TeamScreen>("menu");
+  const [watch, setWatch] = useState<Role>("manager");
   const [holidayOpen, setHolidayOpen] = useState(false);
   const [completionsOpen, setCompletionsOpen] = useState(false);
   const [teamDay, setTeamDay] = useState("");
@@ -68,13 +69,14 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const byWhen = (a: Task, b: Task) =>
     (a.time || "99:99").localeCompare(b.time || "99:99") || priorityRank(a.priority) - priorityRank(b.priority) || a.title.localeCompare(b.title);
   const mine = listFor(data.tasks.filter((task) => visible(task) && onMyDesk(task, user.id)), lens, today, byWhen, true);
-  const team = listFor(
-    data.tasks.filter((task) => visible(task) && task.assigneeId.startsWith("group:") && seesTeamTask(task.assigneeId, user.role)),
-    lens,
-    today,
-    byWhen,
-    true,
-  );
+  const groupTasks = (role: Role, includeAll: boolean) => data.tasks.filter((task) => {
+    if (!visible(task) || !task.assigneeId.startsWith("group:")) return false;
+    if (task.assigneeId === "group:all") return includeAll;
+    return seesTeamTask(task.assigneeId, role);
+  });
+  const watching: Role = user.role === "manager" ? watch : user.role;
+  const team = listFor(groupTasks(watching, watching === user.role), lens, today, byWhen, true);
+  const ownTeamCount = listFor(groupTasks(user.role, true), "all", today, byWhen, true).live.length;
   const pending = data.tasks.filter((task) => visible(task) && task.assigneeId === user.id && task.status === "pending").sort(byWhen);
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -88,12 +90,16 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
   const teamPicked = picked ? teamOpen.filter((task) => onDay(task, picked)) : [];
   const placed = new Set([...team.overdue, ...teamToday, ...teamTomorrow, ...teamPicked].map((task) => task.id));
   const teamLater = teamOpen.filter((task) => !placed.has(task.id));
-  const teamNote = user.role === "client"
-    ? "Client team and All users only."
-    : user.role === "office"
-      ? "Office team and All users only."
-      : user.role === "manager"
-        ? "Manager and All users only."
+  const teamNote = user.role === "manager"
+    ? watching === "client"
+      ? "Client team tasks."
+      : watching === "office"
+        ? "Office team tasks."
+        : "Manager and All users only."
+    : user.role === "client"
+      ? "Client team and All users only."
+      : user.role === "office"
+        ? "Office team and All users only."
         : "Only tasks sent to All users.";
   const memoCount = (data.memos ?? []).filter((memo) => seesMemo(memo.team, user.role)).length;
   const who = (task: Task) => data.users.find((person) => person.id === task.doerId)?.name || assigneeLabel(task.assigneeId, data.users);
@@ -104,7 +110,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
     const people = (data.absences ?? []).flatMap((item) => {
       if (item.date !== iso || seen.has(item.userId)) return [];
       const person = data.users.find((entry) => entry.id === item.userId);
-      if (!person || !seesColleague(user, person)) return [];
+      if (!person || !seesWhoIsOff(user, person)) return [];
       seen.add(item.userId);
       return [person];
     });
@@ -113,7 +119,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       const link = sage.pack?.mappings.find((item) => item.sageEmployeeId === employee.id);
       if (!link || seen.has(link.userId)) continue;
       const person = data.users.find((entry) => entry.id === link.userId);
-      if (!person || !seesColleague(user, person)) continue;
+      if (!person || !seesWhoIsOff(user, person)) continue;
       seen.add(person.id);
       people.push(person);
     }
@@ -182,7 +188,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
         <Stat label="Today's outstanding tasks" value={mine.todayOpen.length} tone="sky" icon={ClipboardList} active={board === "mine" && lens === "open" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("open"); }} />
         <Stat label="Overdue tasks" value={mine.overdue.length} tone="coral" icon={AlertTriangle} active={board === "mine" && lens === "overdue" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("overdue"); }} />
         <Stat label="Today's completed" value={mine.done.length} tone="sage" icon={CircleCheck} active={board === "mine" && lens === "done" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setBoard("mine"); pick("done"); }} />
-        <Stat label="Team tasks" value={team.live.length} tone="gold" icon={Users} active={board === "team" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
+        <Stat label="Team tasks" value={ownTeamCount} tone="gold" icon={Users} active={board === "team" && !holidayOpen && !completionsOpen} onClick={() => { setHolidayOpen(false); setCompletionsOpen(false); setLens("all"); if (board !== "team") { setBoard("team"); setTeamScreen("menu"); return; } if (teamScreen !== "menu") { setTeamScreen("menu"); return; } setBoard("mine"); }} />
         <button
           type="button"
           className={cx("relative flex min-h-20 items-center gap-3 overflow-hidden rounded-2xl bg-linear-to-r from-[#e7f3ff] to-[#d5e9fb] px-4 text-left shadow-sm", completionsOpen && "outline-2 outline-offset-2 outline-navy")}
@@ -241,9 +247,20 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
               <div className="px-1">
                 <h2 className="text-2xl font-semibold text-navy">Team tasks</h2>
                 <p className="text-sm text-muted">{teamNote}</p>
+                {user.role === "manager" ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {([
+                      ["manager", "Managers"],
+                      ["client", "Client team"],
+                      ["office", "Office team"],
+                    ] as const).map(([role, label]) => (
+                      <button key={role} type="button" className={cx("btn h-9 min-h-9 px-3", watching === role ? "btn-navy" : "btn-ghost")} onClick={() => { setWatch(role); setTeamScreen("menu"); }}>{label}</button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <Stat label="Memos" value={memoCount} tone="gold" icon={StickyNote} active={false} onClick={() => setTeamScreen("memos")} />
+                {user.role !== "manager" || watching === "manager" ? <Stat label="Memos" value={memoCount} tone="gold" icon={StickyNote} active={false} onClick={() => setTeamScreen("memos")} /> : null}
                 <Stat label="Today's team tasks" value={teamToday.length} tone="sky" icon={ClipboardList} active={false} onClick={() => setTeamScreen("today")} />
                 <Stat label="Tomorrow" value={teamTomorrow.length} tone="sky" icon={CalendarDays} active={false} onClick={() => setTeamScreen("tomorrow")} />
                 <Stat label="Completed today" value={team.done.length} tone="sage" icon={CircleCheck} active={false} onClick={() => setTeamScreen("done")} />

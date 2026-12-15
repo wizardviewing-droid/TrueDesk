@@ -22,7 +22,7 @@ import { todayISO, addDays, parseISODate } from "@/lib/desk/dates";
 import { useDesk, type SavePhase } from "@/lib/desk/store";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { absenceTitle, dayAbsences, primaryAbsence } from "@/lib/desk/sage";
-import { seesColleague, type View } from "@/lib/desk/types";
+import { sameCoverTeam, type View } from "@/lib/desk/types";
 import { APP_VERSION } from "@/lib/desk/version";
 import { AvailabilityView } from "@/components/desk/availability-view";
 import { AcceptModal, DeskAlert } from "@/components/desk/accept-modal";
@@ -44,6 +44,14 @@ const NAV: { id: View; label: string; icon: typeof LayoutGrid }[] = [
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "people", label: "Team", icon: Users },
 ];
+
+function coverNotice(id: string, kind: string | undefined, user: { id: string; role: "manager" | "office" | "client" | "user" }, users: { id: string; role: "manager" | "office" | "client" | "user" }[]): boolean {
+  if (kind !== "absence") return true;
+  const parts = id.split(":");
+  if (parts[0] !== "off" || parts.length < 4) return true;
+  const person = users.find((item) => item.id === parts[2]);
+  return Boolean(person && sameCoverTeam(user, person));
+}
 
 function shownNotice(id: string, message: string, kind?: string): string {
   if (kind !== "absence") return message;
@@ -87,7 +95,7 @@ function SageCover() {
       const link = pack.mappings.find((item) => item.sageEmployeeId === person.id);
       if (!link) continue;
       const colleague = data.users.find((item) => item.id === link.userId);
-      if (!colleague || !seesColleague(user, colleague)) continue;
+      if (!colleague || !sameCoverTeam(user, colleague)) continue;
       const item = primaryAbsence(hits);
       if (!item) continue;
       rows.push({
@@ -151,7 +159,7 @@ export function Shell() {
     (task) => (task.assigneeId === user.id || task.doerId === user.id) && task.status !== "done" && task.status !== "pending" && task.date && task.date <= today,
   ).length;
   const pending = data.tasks.filter((task) => task.assigneeId === user.id && task.status === "pending").length;
-  const unread = (data.notices ?? []).filter((notice) => notice.userId === user.id && !notice.read);
+  const unread = (data.notices ?? []).filter((notice) => notice.userId === user.id && !notice.read && coverNotice(notice.id, notice.kind, user, data.users));
   const pinned = data.tools.filter((tool) => pins.includes(tool.id));
 
   function goHome() {

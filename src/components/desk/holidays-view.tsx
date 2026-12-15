@@ -5,7 +5,7 @@ import { addDays, parseISODate, todayISO } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { absenceTitle, dayAbsences, primaryAbsence } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
-import { assigneeLabel, seesColleague, type AbsencePart, type DeskData, type User } from "@/lib/desk/types";
+import { assigneeLabel, sameCoverTeam, type AbsencePart, type DeskData, type User } from "@/lib/desk/types";
 
 type Cover = {
   id: string;
@@ -51,7 +51,7 @@ function coverPeople(
     const link = pack?.mappings.find((item) => item.sageEmployeeId === person.id);
     if (!link || seen.has(link.userId)) continue;
     const colleague = data.users.find((item) => item.id === link.userId);
-    if (!colleague || !seesColleague(user, colleague)) continue;
+    if (!colleague || !sameCoverTeam(user, colleague)) continue;
     seen.add(colleague.id);
     const item = primaryAbsence(hits);
     if (!item) continue;
@@ -65,7 +65,7 @@ function coverPeople(
   for (const item of data.absences ?? []) {
     if (item.date !== iso || seen.has(item.userId)) continue;
     const colleague = data.users.find((entry) => entry.id === item.userId);
-    if (!colleague || !seesColleague(user, colleague)) continue;
+    if (!colleague || !sameCoverTeam(user, colleague)) continue;
     seen.add(item.userId);
     rows.push({
       id: item.id,

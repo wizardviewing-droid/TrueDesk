@@ -254,6 +254,19 @@ export function seesColleague(viewer: { id: string; role: Role }, person: { id: 
   return viewer.role !== "user" && viewer.role === person.role;
 }
 
+/** The cover banner, with that person's tasks, stays inside their own team. */
+export function sameCoverTeam(viewer: { id: string; role: Role }, person: { id: string; role: Role }): boolean {
+  if (viewer.id === person.id) return false;
+  if (viewer.role !== person.role) return false;
+  return viewer.role === "client" || viewer.role === "office" || viewer.role === "manager";
+}
+
+/** Names on who's off today. Client, office and managers can see each other's names, not the tasks. */
+export function seesWhoIsOff(viewer: { role: Role }, person: { role: Role }): boolean {
+  const known = (role: Role) => role === "client" || role === "office" || role === "manager";
+  return known(viewer.role) && known(person.role);
+}
+
 export function canMarkSick(actor: { id: string; role: Role }, person: { id: string; role: Role }): boolean {
   return seesColleague(actor, person);
 }
