@@ -7,7 +7,7 @@ import { CompletionsView, useCompletionPacks } from "@/components/desk/completio
 import { cx } from "@/lib/cx";
 import { completionsFolder } from "@/lib/desk/completions";
 import { occursOn, parseISODate, todayISO, toISODate, addDays } from "@/lib/desk/dates";
-import { dayAbsences } from "@/lib/desk/sage";
+import { shownAbsences } from "@/lib/desk/sage";
 import { useSageDesk } from "@/lib/desk/sage-client";
 import { matchesQuery, priorityRank, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, bringsForward, memoTeamFor, onMyDesk, scheduleLabel, seesMemo, seesTeamTask, seesWhoIsOff, taskRepeat, taskWeekday, type Attachment, type MemoTeam, type Role, type Task } from "@/lib/desk/types";
@@ -115,7 +115,7 @@ export function Dashboard({ onCalculator }: { onCalculator: () => void }) {
       return [person];
     });
     for (const employee of sage.pack?.availability?.employees ?? []) {
-      if (!dayAbsences(employee, iso).length) continue;
+      if (!shownAbsences(employee, iso, today).length) continue;
       const link = sage.pack?.mappings.find((item) => item.sageEmployeeId === employee.id);
       if (!link || seen.has(link.userId)) continue;
       const person = data.users.find((entry) => entry.id === link.userId);

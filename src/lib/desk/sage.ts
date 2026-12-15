@@ -108,6 +108,15 @@ function isSickness(name: string): boolean {
   return /sick|illness|medical|hospital|dentist|doctor|\bgp\b|appointment/.test(name.toLowerCase());
 }
 
+export function isSicknessLeave(item: { policy?: string }): boolean {
+  return isSickness(item.policy?.trim() || "");
+}
+
+/** Sickness is shown for today only, never as a future span. */
+export function shownAbsences(person: SageEmployee, iso: string, today: string): SageAbsence[] {
+  return dayAbsences(person, iso).filter((item) => iso === today || !isSicknessLeave(item));
+}
+
 export function absenceTitle(item: Pick<SageAbsence, "kind" | "policy" | "part" | "hours" | "start" | "end" | "timeFrom" | "timeTo">): string {
   const raw = item.policy?.trim() || (item.kind === "holiday" ? "Holiday" : "Unavailable");
   const name = isSickness(raw) ? "Sickness" : raw;
@@ -207,13 +216,13 @@ export function isNonWorkingDay(person: SageEmployee, iso: string, statuses: Sag
 export function availabilityLabel(person: SageEmployee | undefined, today: string, statuses: SageStatusDay[] = []): string {
   if (!person) return "Availability unknown";
   const tomorrow = addDaysIso(today, 1);
-  const todayItems = dayAbsences(person, today);
+  const todayItems = shownAbsences(person, today, today);
   if (todayItems.length) {
     const item = primaryAbsence(todayItems) ?? todayItems[0];
     return absenceTitle(item);
   }
   if (isNonWorkingDay(person, today, statuses)) return "Non-working day";
-  const tomorrowMain = primaryAbsence(dayAbsences(person, tomorrow));
+  const tomorrowMain = primaryAbsence(shownAbsences(person, tomorrow, today));
   if (tomorrowMain) return `Tomorrow: ${absenceTitle(tomorrowMain)}`;
   if (isNonWorkingDay(person, tomorrow, statuses)) return "Non-working day tomorrow";
   return "Available";
@@ -222,10 +231,10 @@ export function availabilityLabel(person: SageEmployee | undefined, today: strin
 export function assignmentWarnings(person: SageEmployee | undefined, taskDate: string, today: string, statuses: SageStatusDay[] = []): string[] {
   if (!person || !taskDate) return [];
   const notes: string[] = [];
-  const todayItems = dayAbsences(person, today);
+  const todayItems = shownAbsences(person, today, today);
   if (todayItems.length) notes.push(`${sageName(person)} is ${availabilityLabel(person, today, statuses).toLowerCase()}.`);
   else if (isNonWorkingDay(person, today, statuses)) notes.push(`${sageName(person)} is on a non-working day.`);
-  const onDeadline = taskDate === today ? [] : dayAbsences(person, taskDate);
+  const onDeadline = taskDate === today ? [] : shownAbsences(person, taskDate, today);
   const deadline = primaryAbsence(onDeadline);
   if (deadline?.part === "part") {
     notes.push(`${absenceTitle(deadline)}. They are not off all day.`);
@@ -235,7 +244,7 @@ export function assignmentWarnings(person: SageEmployee | undefined, taskDate: s
     notes.push(`The deadline ${ukSpan(taskDate, taskDate)} is a non-working day for them.`);
   }
   const horizon = addDaysIso(today, 14);
-  const upcoming = (person.absences ?? []).find((item) => item.part !== "part" && item.end >= today && item.start <= horizon && !todayItems.includes(item) && !onDeadline.includes(item));
+  const upcoming = (person.absences ?? []).find((item) => !isSicknessLeave(item) && item.part !== "part" && item.end >= today && item.start <= horizon && !todayItems.includes(item) && !onDeadline.includes(item));
   if (upcoming) {
     const span = ukSpan(upcoming.start, upcoming.end);
     notes.push(`${sageName(person)} is away ${span}. That may affect this task.`);

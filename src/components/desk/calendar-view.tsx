@@ -9,7 +9,7 @@ import { completionsFolder } from "@/lib/desk/completions";
 import { holidayOn, occursOn, parseISODate, todayISO, toISODate, ukSpan } from "@/lib/desk/dates";
 import { openFolder } from "@/lib/desk/desktop";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { absenceTitle, dayAbsences, isNonWorkingDay, primaryAbsence, sageName, type SageAbsence } from "@/lib/desk/sage";
+import { absenceTitle, isNonWorkingDay, isSicknessLeave, primaryAbsence, sageName, shownAbsences, type SageAbsence } from "@/lib/desk/sage";
 import { matchesQuery, useDesk } from "@/lib/desk/store";
 import { assigneeLabel, bringsForward, isAndrewMilnes, isMyTeamUser, seesColleague, seesTeamTask, taskRepeat, taskWeekday } from "@/lib/desk/types";
 
@@ -58,7 +58,7 @@ export function CalendarView() {
     teamIds.has(person.id) || isAndrewMilnes(sageName(person), person.email);
   const leaveOn = (iso: string) =>
     employees.flatMap((person) => {
-      const absence = primaryAbsence(dayAbsences(person, iso).filter((item) => {
+      const absence = primaryAbsence(shownAbsences(person, iso, today).filter((item) => {
         if (item.kind === "unavailable") return showOther && (onMyTeam(person) || person.id === mySage);
         if (person.id === mySage) return showMine;
         if (onMyTeam(person)) return showTeam;
@@ -229,7 +229,7 @@ export function CalendarView() {
             {pickedLeave ? (
               <div className="mt-2 rounded-md bg-paper px-3 py-2">
                 <p className="font-semibold text-navy">{(() => { const person = employees.find((item) => item.id === pickedLeave.employeeId); return person ? sageName(person) : "Employee"; })()}</p>
-                <p className="text-sm text-muted">{ukSpan(pickedLeave.start, pickedLeave.end)} · {absenceTitle(pickedLeave)}</p>
+                <p className="text-sm text-muted">{isSicknessLeave(pickedLeave) ? "Sickness" : `${ukSpan(pickedLeave.start, pickedLeave.end)} · ${absenceTitle(pickedLeave)}`}</p>
               </div>
             ) : null}
           </div>

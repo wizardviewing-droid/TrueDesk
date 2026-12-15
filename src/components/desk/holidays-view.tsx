@@ -3,7 +3,7 @@ import { TaskActions } from "@/components/desk/task-actions";
 import { coverTasks, absencePart } from "@/lib/desk/absence";
 import { addDays, parseISODate, todayISO } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { absenceTitle, dayAbsences, primaryAbsence } from "@/lib/desk/sage";
+import { absenceTitle, primaryAbsence, shownAbsences } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 import { assigneeLabel, sameCoverTeam, type AbsencePart, type DeskData, type User } from "@/lib/desk/types";
 
@@ -21,7 +21,7 @@ export function HolidaysView({ onBack }: { onBack: () => void }) {
   if (!data || !user) return null;
   const today = todayISO();
   const tomorrow = addDays(today, 1);
-  const covers = (iso: string) => coverPeople(data, user, pack, iso);
+  const covers = (iso: string) => coverPeople(data, user, pack, iso, today);
 
   return (
     <div className="grid gap-4">
@@ -42,11 +42,12 @@ function coverPeople(
   user: User,
   pack: ReturnType<typeof useSageDesk>["pack"],
   iso: string,
+  today: string,
 ): Cover[] {
   const seen = new Set<string>();
   const rows: Cover[] = [];
   for (const person of pack?.availability?.employees ?? []) {
-    const hits = dayAbsences(person, iso);
+    const hits = shownAbsences(person, iso, today);
     if (!hits.length) continue;
     const link = pack?.mappings.find((item) => item.sageEmployeeId === person.id);
     if (!link || seen.has(link.userId)) continue;

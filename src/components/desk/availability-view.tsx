@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { parseISODate, todayISO, toISODate, ukDate, ukSpan } from "@/lib/desk/dates";
 import { useSageDesk } from "@/lib/desk/sage-client";
-import { absenceTitle, addDaysIso, dayAbsences, isNonWorkingDay, nextWorkingDay, primaryAbsence, sageName, type SageAbsence, type SageEmployee, type SageStatusDay } from "@/lib/desk/sage";
+import { absenceTitle, addDaysIso, isNonWorkingDay, isSicknessLeave, nextWorkingDay, primaryAbsence, sageName, shownAbsences, type SageAbsence, type SageEmployee, type SageStatusDay } from "@/lib/desk/sage";
 import { useDesk } from "@/lib/desk/store";
 import { isAndrewMilnes, isMyTeamUser } from "@/lib/desk/types";
 
@@ -70,11 +70,11 @@ export function AvailabilityView() {
         </div>
       ) : null}
       <div className="grid gap-3 md:grid-cols-3">
-        <OffList title="Off today" people={shown} iso={today} statuses={statuses} onPick={setPicked} />
-        <OffList title="Off tomorrow" people={shown} iso={tomorrow} statuses={statuses} onPick={setPicked} />
-        <OffList title="Next working day" people={shown} iso={following} statuses={statuses} onPick={setPicked} />
+        <OffList title="Off today" people={shown} iso={today} today={today} statuses={statuses} onPick={setPicked} />
+        <OffList title="Off tomorrow" people={shown} iso={tomorrow} today={today} statuses={statuses} onPick={setPicked} />
+        <OffList title="Next working day" people={shown} iso={following} today={today} statuses={statuses} onPick={setPicked} />
       </div>
-      {tab === "company" && onDate ? <OffList title={`Off on ${ukDate(onDate)}`} people={shown} iso={onDate} statuses={statuses} onPick={setPicked} /> : null}
+      {tab === "company" && onDate ? <OffList title={`Off on ${ukDate(onDate)}`} people={shown} iso={onDate} today={today} statuses={statuses} onPick={setPicked} /> : null}
       <section className="card p-4">
         <h2 className="font-semibold text-navy">Upcoming</h2>
         <ul className="mt-2 grid gap-1">
@@ -82,28 +82,28 @@ export function AvailabilityView() {
             <li key={item.absence.id}>
               <button type="button" className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1 text-left hover:bg-paper" onClick={() => setPicked(item.absence)}>
                 <span className="font-medium text-navy">{sageName(item.person)}</span>
-                <span className="text-sm text-muted">{ukSpan(item.absence.start, item.absence.end)} · {absenceTitle(item.absence)}</span>
+                <span className="text-sm text-muted">{isSicknessLeave(item.absence) ? "Sickness" : `${ukSpan(item.absence.start, item.absence.end)} · ${absenceTitle(item.absence)}`}</span>
               </button>
             </li>
           ))}
           {upcoming(shown, today).length === 0 ? <li className="text-sm text-muted">Nothing upcoming.</li> : null}
         </ul>
       </section>
-      {tab !== "mine" ? <Month people={shown} statuses={statuses} onPick={setPicked} /> : null}
+      {tab !== "mine" ? <Month people={shown} statuses={statuses} today={today} onPick={setPicked} /> : null}
       {picked ? (
         <button type="button" className="card px-4 py-3 text-left" onClick={() => setPicked(null)}>
           <span className="block font-semibold text-navy">{employeeName(employees, picked.employeeId)}</span>
-          <span className="text-sm text-muted">{ukSpan(picked.start, picked.end)} · {absenceTitle(picked)}</span>
+          <span className="text-sm text-muted">{isSicknessLeave(picked) ? "Sickness" : `${ukSpan(picked.start, picked.end)} · ${absenceTitle(picked)}`}</span>
         </button>
       ) : null}
     </div>
   );
 }
 
-function OffList({ title, people, iso, statuses, onPick }: { title: string; people: SageEmployee[]; iso: string; statuses: SageStatusDay[]; onPick: (item: SageAbsence) => void }) {
+function OffList({ title, people, iso, today, statuses, onPick }: { title: string; people: SageEmployee[]; iso: string; today: string; statuses: SageStatusDay[]; onPick: (item: SageAbsence) => void }) {
   const rows: { person: SageEmployee; absence: SageAbsence | null; label: string }[] = [];
   for (const person of people) {
-    const absence = primaryAbsence(dayAbsences(person, iso));
+    const absence = primaryAbsence(shownAbsences(person, iso, today));
     if (absence) rows.push({ person, absence, label: absenceTitle(absence) });
     else if (isNonWorkingDay(person, iso, statuses)) rows.push({ person, absence: null, label: "Non-working day" });
   }
@@ -130,7 +130,7 @@ function OffList({ title, people, iso, statuses, onPick }: { title: string; peop
 
 function upcoming(people: SageEmployee[], today: string) {
   return people
-    .flatMap((person) => (person.absences ?? []).filter((item) => item.end >= today).map((absence) => ({ person, absence })))
+    .flatMap((person) => (person.absences ?? []).filter((item) => item.end >= today && !isSicknessLeave(item)).map((absence) => ({ person, absence })))
     .sort((a, b) => a.absence.start.localeCompare(b.absence.start));
 }
 
@@ -139,7 +139,7 @@ function employeeName(people: SageEmployee[], id: string) {
   return person ? sageName(person) : "Employee";
 }
 
-function Month({ people, statuses, onPick }: { people: SageEmployee[]; statuses: SageStatusDay[]; onPick: (item: SageAbsence) => void }) {
+function Month({ people, statuses, today, onPick }: { people: SageEmployee[]; statuses: SageStatusDay[]; today: string; onPick: (item: SageAbsence) => void }) {
   const [cursor, setCursor] = useState(() => new Date());
   const days = useMemo(() => {
     const start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
@@ -162,7 +162,7 @@ function Month({ people, statuses, onPick }: { people: SageEmployee[]; statuses:
         {days.map((day) => {
           const iso = toISODate(day);
           const rows = people.flatMap((person) => {
-            const absence = primaryAbsence(dayAbsences(person, iso));
+            const absence = primaryAbsence(shownAbsences(person, iso, today));
             return absence ? [{ person, absence }] : [];
           });
           const resting = people.filter((person) => !rows.some((row) => row.person.id === person.id) && isNonWorkingDay(person, iso, statuses));
