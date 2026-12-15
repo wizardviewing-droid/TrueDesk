@@ -104,8 +104,14 @@ export function coversDate(item: SageAbsence, iso: string): boolean {
   return item.start <= iso && iso <= item.end;
 }
 
+function isSickness(name: string): boolean {
+  return /sick|illness|medical|hospital|dentist|doctor|\bgp\b|appointment/.test(name.toLowerCase());
+}
+
 export function absenceTitle(item: Pick<SageAbsence, "kind" | "policy" | "part" | "hours" | "start" | "end" | "timeFrom" | "timeTo">): string {
-  const name = item.policy?.trim() || (item.kind === "holiday" ? "Holiday" : "Unavailable");
+  const raw = item.policy?.trim() || (item.kind === "holiday" ? "Holiday" : "Unavailable");
+  const name = isSickness(raw) ? "Sickness" : raw;
+  if (name === "Sickness") return "Sickness";
   if (item.timeFrom && item.timeTo) return `${name} ${item.timeFrom}–${item.timeTo}`;
   if (item.part === "morning") return `${name}, morning`;
   if (item.part === "afternoon") return `${name}, afternoon`;
