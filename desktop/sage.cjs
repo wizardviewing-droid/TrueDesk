@@ -1,4 +1,5 @@
 const { spawn } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const https = require("https");
 const path = require("path");
@@ -197,6 +198,25 @@ function sageBase(site) {
   return `https://${url.hostname.toLowerCase()}/api`;
 }
 
+function portableKey() {
+  return crypto.createHash("sha256").update("TrueDesk sage-hr office key v1").digest();
+}
+
+function protectKey(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", portableKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(String(plain), "utf8"), cipher.final()]);
+  return `td1:${Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64")}`;
+}
+
+function unprotectPortable(blob) {
+  const raw = Buffer.from(String(blob).slice(4), "base64");
+  if (raw.length < 29) throw new Error("The saved API key is damaged. Paste it again and press Save settings.");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", portableKey(), raw.subarray(0, 12));
+  decipher.setAuthTag(raw.subarray(12, 28));
+  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+}
+
 function powershell(script, env) {
   return new Promise((resolve, reject) => {
     const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
@@ -207,7 +227,7 @@ function powershell(script, env) {
     let err = "";
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error("Windows could not protect the API key."));
+      reject(new Error("Windows could not read the saved API key."));
     }, 20000);
     child.stdout.on("data", (chunk) => {
       out += chunk;
@@ -217,30 +237,18 @@ function powershell(script, env) {
     });
     child.on("error", () => {
       clearTimeout(timer);
-      reject(new Error("Windows could not protect the API key."));
+      reject(new Error(err || "Windows could not read the saved API key."));
     });
     child.on("exit", (code) => {
       clearTimeout(timer);
-      if (code !== 0 || !String(out).trim()) reject(new Error(err.trim() ? "Windows could not protect the API key." : "Windows could not protect the API key."));
+      if (code !== 0 || !String(out).trim()) reject(new Error("Windows could not read the saved API key."));
       else resolve(String(out).trim());
     });
   });
 }
 
-async function protectKey(plain) {
-  if (process.platform !== "win32") throw new Error("The API key can only be saved on the office remote desktop.");
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    "Add-Type -AssemblyName System.Security",
-    "$bytes = [Text.Encoding]::UTF8.GetBytes($env:TD_SAGE_KEY)",
-    "$blob = [Security.Cryptography.ProtectedData]::Protect($bytes, $null, 'LocalMachine')",
-    "[Console]::Out.Write([Convert]::ToBase64String($blob))",
-  ].join("; ");
-  return powershell(script, { TD_SAGE_KEY: plain });
-}
-
-async function unprotectKey(blob) {
-  if (process.platform !== "win32") throw new Error("The API key can only be read on the office remote desktop.");
+async function unprotectWindows(blob) {
+  if (process.platform !== "win32") throw new Error("Windows could not read the saved API key.");
   const script = [
     "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.Security",
@@ -249,6 +257,23 @@ async function unprotectKey(blob) {
     "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($bytes))",
   ].join("; ");
   return powershell(script, { TD_SAGE_BLOB: blob });
+}
+
+async function readKey(blob) {
+  const value = String(blob || "");
+  if (!value) throw new Error("Save an API key first.");
+  if (value.startsWith("td1:")) return { token: unprotectPortable(value), legacy: false };
+  try {
+    return { token: await unprotectWindows(value), legacy: true };
+  } catch {
+    throw new Error("This remote desktop cannot read the API key saved on another PC. Paste the API key and press Save settings.");
+  }
+}
+
+function storePortableKey(config, token) {
+  const next = { ...emptyConfig(), ...config, keyProtected: protectKey(token), savedAt: new Date().toISOString() };
+  writeShared("config.json", next);
+  return next;
 }
 
 function getJson(url, token) {
@@ -470,7 +495,7 @@ async function saveSettings(input) {
   const apiKey = String(input.apiKey || "");
   if (apiKey) {
     if (apiKey.length < 8 || apiKey.length > 300) throw new Error("That API key does not look valid.");
-    next.keyProtected = await protectKey(apiKey);
+    next.keyProtected = protectKey(apiKey);
   }
   writeShared("config.json", next);
   await refreshSchedule();
@@ -484,8 +509,9 @@ async function testConnection(input) {
   const base = sageBase(site);
   let token = String(input.apiKey || "");
   if (!token) {
-    if (!config.keyProtected) throw new Error("Save an API key first.");
-    token = await unprotectKey(config.keyProtected);
+    const read = await readKey(config.keyProtected);
+    token = read.token;
+    if (read.legacy) storePortableKey(config, token);
   }
   const body = await getJson(new URL(`${base}/employees?page=1`), token);
   const count = Array.isArray(body?.data) ? body.data.length : 0;
@@ -607,7 +633,9 @@ async function synchronise(force) {
   if (!takeLock()) return publicConfig();
   const started = new Date().toISOString();
   try {
-    const token = await unprotectKey(config.keyProtected);
+    const read = await readKey(config.keyProtected);
+    if (read.legacy) storePortableKey(config, read.token);
+    const token = read.token;
     const pulled = await pullSage(token, sageBase(config.site));
     if (!pulled.employees.length) throw new Error("Sage HR returned no employees. The previous information was kept.");
     const updatedAt = new Date().toISOString();
